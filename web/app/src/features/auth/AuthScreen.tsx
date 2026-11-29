@@ -325,7 +325,13 @@ export function AuthScreen({ initialView = 'login' }: { initialView?: AuthView }
     if (!strongEnough) return setError('Choose a stronger password: it must meet all four requirements.');
     if (password !== confirm) return setError('Passwords do not match.');
     run(async () => {
-      await authService.signUp(name.trim(), email, password);
+      const res = await authService.signUp(name.trim(), email, password);
+      if (res?.autoConfirmed) {
+        setPassword('');
+        setConfirm('');
+        go('login', { notice: 'Account created and ready! Log in with your email and password.' });
+        return;
+      }
       cooldown.start();
       go('verify', { notice: mode === 'supabase' ? `We sent a confirmation email to ${email.trim()}.` : `We sent a 6-digit code to ${email.trim()}.` });
     });

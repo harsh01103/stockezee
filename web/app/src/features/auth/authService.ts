@@ -257,7 +257,7 @@ function mapSupabaseError(message: string): AuthError {
   if (m.includes('invalid login credentials')) return new AuthError('invalid', 'Incorrect email or password.');
   if (m.includes('already registered') || m.includes('already been registered')) return new AuthError('exists', 'An account with this email already exists. Log in instead.');
   if (m.includes('expired') || m.includes('invalid') && m.includes('token')) return new AuthError('expired', 'That code is invalid or has expired. Request a new one.');
-  if (m.includes('rate limit') || m.includes('security purposes')) return new AuthError('rate', 'Too many requests. Please wait a moment and try again.');
+  if (m.includes('rate limit') || m.includes('too many') || m.includes('security purposes') || m.includes('once every')) return new AuthError('rate', 'Too many requests. Please wait a moment and try again.');
   if (m.includes('fetch') || m.includes('network')) return new AuthError('network', 'Could not reach the authentication server. Check your connection.');
   return new AuthError('unknown', message);
 }
@@ -288,16 +288,37 @@ export const authService = {
     };
   },
 
-  /** Creates the account and sends the verification email. Never signs the user in. */
-  async signUp(name: string, email: string, password: string): Promise<void> {
+  /** Creates the account and sends the verification email (with backend fallback on Supabase email rate limits). Never signs the user in. */
+  async signUp(name: string, email: string, password: string): Promise<{ autoConfirmed?: boolean }> {
     const e = norm(email);
     if (AUTH_MODE === 'supabase') {
       const { data, error } = await supabase.auth.signUp({ email: e, password, options: { data: { username: name }, emailRedirectTo: redirectUrl() } });
-      if (error) throw mapSupabaseError(error.message);
+      if (error) {
+        const mapped = mapSupabaseError(error.message);
+        const isRate = mapped.code === 'rate' || (error as { status?: number }).status === 429;
+        if (isRate) {
+          let resp: Response;
+          try {
+            resp = await fetch('/api/auth/register', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name, email: e, password }),
+            });
+          } catch {
+            throw mapped;
+          }
+          const payload = await resp.json().catch(() => ({} as { code?: AuthError['code']; error?: string; autoConfirmed?: boolean }));
+          if (!resp.ok) {
+            throw new AuthError(payload.code || (resp.status === 409 ? 'exists' : resp.status === 429 ? 'rate' : 'unknown'), payload.error || mapped.message);
+          }
+          return { autoConfirmed: Boolean(payload.autoConfirmed) };
+        }
+        throw mapped;
+      }
       if (data.user && data.user.identities && data.user.identities.length === 0) throw new AuthError('exists', 'An account with this email already exists. Log in instead.');
       // Projects with "Confirm email" turned off return a session straight away: still require an explicit log-in.
       if (data.session) await supabase.auth.signOut();
-      return;
+      return { autoConfirmed: false };
     }
     const users = readUsers();
     const existing = users[e];
@@ -317,6 +338,7 @@ export const authService = {
     issueCode(rec, 'verify');
     users[e] = rec;
     writeUsers(users);
+    return { autoConfirmed: false };
   },
 
   async resendVerification(email: string): Promise<void> {

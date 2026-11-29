@@ -36,6 +36,7 @@ import { liveNewsHandler } from "./routes/liveNews.js";
 import { equityPickScheduler } from "./services/compute/pickScheduler.js";
 import { getModelLedger } from "./services/modelLedger.js";
 import { equityTerminalRouter } from "./routes/equityTerminal.js";
+import { authRouter } from "./routes/auth.js";
 import { preMarketScheduler } from "./services/compute/preMarketPicks.js";
 import { equityAutoTrader } from "./services/equityAutoTrader.js";
 const __filename = fileURLToPath(import.meta.url);
@@ -63,6 +64,7 @@ if (hasResearchDatabase) {
     app.use('/api/research', (_req, res) => res.status(503).json({ error: "Research database is not configured." }));
 }
 app.use('/api/equity-terminal', equityTerminalRouter(researchSupabase));
+app.use('/api/auth', authRouter(researchSupabase));
 
 // =========================================================
 // GLOBAL SAFETY MODE: SIMULATION / PAPER TRADING
