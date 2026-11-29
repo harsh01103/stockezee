@@ -6,12 +6,14 @@ export function OptionsPositionsPanel({
   rows,
   onClose,
   embedded = false,
+  canTrade = true,
 }: {
   ledgerState: LedgerState | null;
   rows: OptionChainRow[];
   onClose: (id: string, exit: number) => void;
   /** Inside LedgerSections, which already draws the card around it. */
   embedded?: boolean;
+  canTrade?: boolean;
 }) {
   const [tab, setTab] = useState<"OPEN" | "CLOSED" | "QUEUED">("OPEN");
 
@@ -172,12 +174,14 @@ export function OptionsPositionsPanel({
                       </div>
                     </div>
                     
-                    <button
-                      onClick={() => onClose(pos.id, liveLtp)}
-                      className="px-4 py-1.5 rounded bg-red-500/10 text-red-400 border border-red-500/20 text-xs font-bold uppercase tracking-wider hover:bg-red-500/20 transition-colors"
-                    >
-                      Exit
-                    </button>
+                    {canTrade && (
+                      <button
+                        onClick={() => onClose(pos.id, liveLtp)}
+                        className="px-4 py-1.5 rounded bg-red-500/10 text-red-400 border border-red-500/20 text-xs font-bold uppercase tracking-wider hover:bg-red-500/20 transition-colors"
+                      >
+                        Exit
+                      </button>
+                    )}
                   </div>
                 </div>
               );

@@ -13,9 +13,11 @@ import { marketSnapshot, lookupEquity, indiaDay } from '../services/market/equit
 import { loadSeries } from './researchBrief.js';
 import { fetchIntraday5mCandles } from '../services/compute/intradayResearch.js';
 import { isMarketOpen } from '../services/ledgerService.js';
+import { createOwnerGuard } from '../services/ownerAuth.js';
 
 export function equityTerminalRouter(supabase = null) {
     const router = Router();
+    const requireOwner = createOwnerGuard(supabase);
 
     router.get('/state', async (req, res) => {
         try {
@@ -46,7 +48,7 @@ export function equityTerminalRouter(supabase = null) {
         }
     });
 
-    router.post('/premarket/run', async (req, res) => {
+    router.post('/premarket/run', requireOwner, async (req, res) => {
         try {
             const force = req.body?.force !== false;
             const forDate = typeof req.body?.forDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.forDate)
@@ -195,7 +197,7 @@ export function equityTerminalRouter(supabase = null) {
         }
     });
 
-    router.post('/arm', (req, res) => {
+    router.post('/arm', requireOwner, (req, res) => {
         try {
             const p = req.body;
             if (!p?.symbol || !(Number(p?.entryTrigger) > 0)) {
@@ -211,7 +213,7 @@ export function equityTerminalRouter(supabase = null) {
         }
     });
 
-    router.post('/order', async (req, res) => {
+    router.post('/order', requireOwner, async (req, res) => {
         try {
             const { ticker, symbol, name, action, qty, entryPrice, stopLoss, target1, target2, source, product, notes } = req.body;
             if (!symbol && !ticker) return res.status(400).json({ error: 'Missing symbol or ticker' });
@@ -245,7 +247,7 @@ export function equityTerminalRouter(supabase = null) {
         }
     });
 
-    router.post('/close/:id', async (req, res) => {
+    router.post('/close/:id', requireOwner, async (req, res) => {
         try {
             const state = equityLedgerStore.getState(equityAutoTrader.getLiveLtps());
             const trade = state.trades.find(t => t.id === req.params.id && t.status === 'OPEN');
@@ -266,7 +268,7 @@ export function equityTerminalRouter(supabase = null) {
         }
     });
 
-    router.delete('/pending/:id', (req, res) => {
+    router.delete('/pending/:id', requireOwner, (req, res) => {
         try {
             const state = equityLedgerStore.removePendingOrder(req.params.id);
             res.json({ success: true, state });
@@ -275,7 +277,7 @@ export function equityTerminalRouter(supabase = null) {
         }
     });
 
-    router.post('/flatten', async (req, res) => {
+    router.post('/flatten', requireOwner, async (req, res) => {
         try {
             equityLedgerStore.clearPending();
             const state = equityLedgerStore.getState(equityAutoTrader.getLiveLtps());
@@ -290,11 +292,11 @@ export function equityTerminalRouter(supabase = null) {
         }
     });
 
-    router.post('/reset', (_req, res) => {
+    router.post('/reset', requireOwner, (_req, res) => {
         res.json({ success: true, state: equityLedgerStore.resetAccount() });
     });
 
-    router.post('/settings', (req, res) => {
+    router.post('/settings', requireOwner, (req, res) => {
         try {
             const allowed = {};
             if (typeof req.body?.autoTradePreMarket === 'boolean') allowed.autoTradePreMarket = req.body.autoTradePreMarket;

@@ -262,8 +262,21 @@ function mapSupabaseError(message: string): AuthError {
   return new AuthError('unknown', message);
 }
 
+export const OWNER_EMAIL = 'hajmera011@gmail.com';
+export const isOwnerEmail = (email?: string | null): boolean =>
+  String(email || '').trim().toLowerCase() === OWNER_EMAIL;
+
 export const authService = {
   mode: AUTH_MODE,
+
+  /** Current Supabase access token, if signed in under Supabase mode. */
+  async getAccessToken(): Promise<string | null> {
+    if (AUTH_MODE === 'supabase') {
+      const { data } = await supabase.auth.getSession();
+      return data.session?.access_token ?? null;
+    }
+    return null;
+  },
 
   /** Current user, if a valid session exists. */
   async current(): Promise<AuthUser | null> {

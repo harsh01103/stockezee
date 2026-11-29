@@ -26,10 +26,12 @@ export function LedgerSections({
   ledgerState,
   rows,
   onClose,
+  canTrade = true,
 }: {
   ledgerState: LedgerState | null;
   rows: OptionChainRow[];
   onClose: (id: string, exit: number) => void;
+  canTrade?: boolean;
 }) {
   const [section, setSection] = useState<Section>(savedSection);
   const [models, setModels] = useState<ModelLedgerState | null>(null);
@@ -95,7 +97,7 @@ export function LedgerSections({
                 <span>Return after tax <b className={tone(engine.summary.returnAfterTaxPct)}>{pct(engine.summary.returnAfterTaxPct)}</b></span>
               </div>
             )}
-            <OptionsPositionsPanel ledgerState={ledgerState} rows={rows} onClose={onClose} embedded />
+            <OptionsPositionsPanel ledgerState={ledgerState} rows={rows} onClose={onClose} embedded canTrade={canTrade} />
           </>
         ) : (
           <div className="py-8 text-center text-sm text-white/40">Loading the signal engine's trades…</div>

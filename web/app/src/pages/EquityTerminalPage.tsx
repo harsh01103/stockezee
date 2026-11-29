@@ -8,6 +8,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { OptionsChartPanel } from '@/features/options/components/OptionsChartPanel';
 import type { ChartCandle } from '@/features/options/types';
 import { ListingSearch } from '../components/ListingSearch';
+import { useAuth } from '@/context/AuthProvider';
+import { OWNER_EMAIL } from '@/features/auth/authService';
 
 interface EquityQuoteSnap {
   ticker: string;
@@ -159,6 +161,7 @@ function loadStoredWatchlist(): WatchItem[] {
 }
 
 export function EquityTerminalPage() {
+  const { user, isOwner } = useAuth();
   const [selectedTicker, setSelectedTicker] = useState('RELIANCE.NS');
   const [searchInput, setSearchInput] = useState('RELIANCE.NS');
   const [activeTab, setActiveTab] = useState('terminal');
@@ -207,7 +210,7 @@ export function EquityTerminalPage() {
         setSelectedTicker(item.ticker);
         setSearchInput(item.ticker);
         setChartSourceTicker(item.ticker);
-        if (item.openOrderModal) {
+        if (item.openOrderModal && isOwner) {
           setDraft({
             ticker: item.ticker,
             symbol: item.symbol || symFromTicker(item.ticker),
@@ -228,7 +231,7 @@ export function EquityTerminalPage() {
         if (item.tab) setActiveTab(item.tab);
       }
     } catch { /* ignore invalid draft */ }
-  }, []);
+  }, [isOwner]);
 
   const fetchLedgerState = useCallback(async () => {
     try {
@@ -319,6 +322,7 @@ export function EquityTerminalPage() {
   };
 
   const openOrderFor = (ticker: string, action: 'BUY' | 'SELL', preset?: Partial<OrderDraft>) => {
+    if (!isOwner) return;
     const snap = quotesMap[ticker];
     const last = preset?.price || snap?.quote?.last || 0;
     const atrEst = last > 0 ? Math.max(1, Number((last * 0.018).toFixed(2))) : 0;
@@ -357,7 +361,7 @@ export function EquityTerminalPage() {
   };
 
   const submitOrder = async () => {
-    if (!draft) return;
+    if (!isOwner || !draft) return;
     setSubmitting(true);
     try {
       if (draft.orderType === 'ARM_TRIGGER') {
@@ -401,6 +405,7 @@ export function EquityTerminalPage() {
   };
 
   const handleClosePosition = async (trade: EquityTrade) => {
+    if (!isOwner) return;
     try {
       const { data } = await axios.post(`/api/equity-terminal/close/${trade.id}`, {});
       if (data.state) setLedger(data.state);
@@ -411,6 +416,7 @@ export function EquityTerminalPage() {
   };
 
   const handleCancelPending = async (id: string) => {
+    if (!isOwner) return;
     try {
       const { data } = await axios.delete(`/api/equity-terminal/pending/${id}`);
       if (data.state) setLedger(data.state);
@@ -421,6 +427,7 @@ export function EquityTerminalPage() {
   };
 
   const handleToggleAutoTrade = async () => {
+    if (!isOwner) return;
     try {
       const next = !(ledger?.settings?.autoTradePreMarket);
       const { data } = await axios.post('/api/equity-terminal/settings', { autoTradePreMarket: next });
@@ -432,6 +439,7 @@ export function EquityTerminalPage() {
   };
 
   const handleFlattenAll = async () => {
+    if (!isOwner) return;
     if (!window.confirm('Close all open equity positions and clear pending triggers?')) return;
     try {
       const { data } = await axios.post('/api/equity-terminal/flatten', {});
@@ -443,6 +451,7 @@ export function EquityTerminalPage() {
   };
 
   const handleReset = async () => {
+    if (!isOwner) return;
     if (!window.confirm('Reset paper equity account back to ₹5,00,000?')) return;
     try {
       const { data } = await axios.post('/api/equity-terminal/reset', {});
@@ -538,6 +547,16 @@ export function EquityTerminalPage() {
         </div>
 
         {/* 5-Card KPI Strip — matches OptionsPage.tsx */}
+        {!isOwner && (
+          <div className="mb-5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            <span className="font-bold uppercase tracking-wider text-amber-300">View-Only Mode</span>
+            <span className="mx-2 text-amber-400/50">·</span>
+            <span>
+              Signed in as <strong>{user?.email || 'viewer'}</strong>. Live quotes, charts, pre-market/dynamic picks, and ledger analytics are visible to inspect; only <strong>{OWNER_EMAIL}</strong> can place trades, arm triggers, or change model state.
+            </span>
+          </div>
+        )}
+
         <div className="mb-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {summaryCards.map((card) => (
             <div
@@ -559,28 +578,32 @@ export function EquityTerminalPage() {
               <span className="text-xs font-bold text-white/35 uppercase tracking-[0.15em]">Symbol</span>
               <span className="text-sm font-semibold text-white">{activeSnap?.symbol || symFromTicker(selectedTicker)}</span>
             </div>
-            <button
-              onClick={() => openOrderFor(selectedTicker, 'BUY')}
-              className="flex items-center gap-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/30 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30 transition-colors"
-            >
-              <ArrowUpRight className="h-3.5 w-3.5" /> Buy
-            </button>
-            <button
-              onClick={() => openOrderFor(selectedTicker, 'SELL')}
-              className="flex items-center gap-1.5 rounded-lg bg-red-500/20 border border-red-500/30 px-3 py-2 text-xs font-bold text-red-300 hover:bg-red-500/30 transition-colors"
-            >
-              <ArrowDownRight className="h-3.5 w-3.5" /> Sell / Short
-            </button>
-            <button
-              onClick={handleToggleAutoTrade}
-              className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
-                ledger?.settings?.autoTradePreMarket
-                  ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-                  : 'border-white/10 bg-white/[0.03] text-white/50 hover:text-white'
-              }`}
-            >
-              Auto-Trade: {ledger?.settings?.autoTradePreMarket ? 'ON' : 'OFF'}
-            </button>
+            {isOwner && (
+              <>
+                <button
+                  onClick={() => openOrderFor(selectedTicker, 'BUY')}
+                  className="flex items-center gap-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/30 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30 transition-colors"
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" /> Buy
+                </button>
+                <button
+                  onClick={() => openOrderFor(selectedTicker, 'SELL')}
+                  className="flex items-center gap-1.5 rounded-lg bg-red-500/20 border border-red-500/30 px-3 py-2 text-xs font-bold text-red-300 hover:bg-red-500/30 transition-colors"
+                >
+                  <ArrowDownRight className="h-3.5 w-3.5" /> Sell / Short
+                </button>
+                <button
+                  onClick={handleToggleAutoTrade}
+                  className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                    ledger?.settings?.autoTradePreMarket
+                      ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                      : 'border-white/10 bg-white/[0.03] text-white/50 hover:text-white'
+                  }`}
+                >
+                  Auto-Trade: {ledger?.settings?.autoTradePreMarket ? 'ON' : 'OFF'}
+                </button>
+              </>
+            )}
             <button
               onClick={() => setReloadNonce(v => v + 1)}
               className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] border border-white/10 px-3 py-2 text-xs font-medium text-white/50 hover:text-white transition-colors"
@@ -631,12 +654,14 @@ export function EquityTerminalPage() {
                     <h2 className="text-sm font-bold text-white">Live Equity Quote Desk</h2>
                     <p className="text-xs text-white/40">Searched symbol, pinned watchlist, armed triggers, and open positions.</p>
                   </div>
-                  <button
-                    onClick={() => openOrderFor(selectedTicker, 'BUY', { orderType: 'ARM_TRIGGER' })}
-                    className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-white/70 hover:text-white"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> New Trigger Order
-                  </button>
+                  {isOwner && (
+                    <button
+                      onClick={() => openOrderFor(selectedTicker, 'BUY', { orderType: 'ARM_TRIGGER' })}
+                      className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-white/70 hover:text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> New Trigger Order
+                    </button>
+                  )}
                 </div>
 
                 {loadingQuotes && !Object.keys(quotesMap).length ? (
@@ -702,18 +727,22 @@ export function EquityTerminalPage() {
                               </td>
                               <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                                 <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    onClick={() => openOrderFor(t, 'BUY')}
-                                    className="rounded bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30"
-                                  >
-                                    BUY
-                                  </button>
-                                  <button
-                                    onClick={() => openOrderFor(t, 'SELL')}
-                                    className="rounded bg-red-500/20 px-2.5 py-1 text-[11px] font-bold text-red-300 hover:bg-red-500/30"
-                                  >
-                                    SELL
-                                  </button>
+                                  {isOwner && (
+                                    <>
+                                      <button
+                                        onClick={() => openOrderFor(t, 'BUY')}
+                                        className="rounded bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30"
+                                      >
+                                        BUY
+                                      </button>
+                                      <button
+                                        onClick={() => openOrderFor(t, 'SELL')}
+                                        className="rounded bg-red-500/20 px-2.5 py-1 text-[11px] font-bold text-red-300 hover:bg-red-500/30"
+                                      >
+                                        SELL
+                                      </button>
+                                    </>
+                                  )}
                                   <button
                                     onClick={() => { setChartSourceTicker(t); setActiveTab('chart'); }}
                                     className="rounded border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] text-white/70 hover:text-white"
@@ -763,20 +792,22 @@ export function EquityTerminalPage() {
                       </button>
                     ))}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleFlattenAll}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/20"
-                    >
-                      <ShieldAlert className="h-3.5 w-3.5" /> Flatten All
-                    </button>
-                    <button
-                      onClick={handleReset}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-white/60 hover:text-white"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" /> Reset ₹5L
-                    </button>
-                  </div>
+                  {isOwner && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={handleFlattenAll}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/20"
+                      >
+                        <ShieldAlert className="h-3.5 w-3.5" /> Flatten All
+                      </button>
+                      <button
+                        onClick={handleReset}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-white/60 hover:text-white"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> Reset ₹5L
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {ledgerSubTab === 'open' && (
@@ -820,12 +851,16 @@ export function EquityTerminalPage() {
                                 {(t.unrealizedPnl ?? 0) >= 0 ? '+' : ''}{inr(t.unrealizedPnl)}
                               </td>
                               <td className="px-4 py-3 text-right">
-                                <button
-                                  onClick={() => handleClosePosition(t)}
-                                  className="rounded border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-500/20 hover:border-red-500/30 hover:text-red-300"
-                                >
-                                  Close
-                                </button>
+                                {isOwner ? (
+                                  <button
+                                    onClick={() => handleClosePosition(t)}
+                                    className="rounded border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-500/20 hover:border-red-500/30 hover:text-red-300"
+                                  >
+                                    Close
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-white/35">View only</span>
+                                )}
                               </td>
                             </tr>
                           ))}
@@ -868,9 +903,13 @@ export function EquityTerminalPage() {
                               <td className="px-4 py-3 text-right font-mono text-emerald-300">₹{p.target1} / ₹{p.target2}</td>
                               <td className="px-4 py-3 text-white/50">{p.source}</td>
                               <td className="px-4 py-3 text-right">
-                                <button onClick={() => handleCancelPending(p.id)} className="text-red-300 hover:text-red-200">
-                                  <Trash2 className="h-4 w-4 inline" />
-                                </button>
+                                {isOwner ? (
+                                  <button onClick={() => handleCancelPending(p.id)} className="text-red-300 hover:text-red-200">
+                                    <Trash2 className="h-4 w-4 inline" />
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-white/35">—</span>
+                                )}
                               </td>
                             </tr>
                           ))}
@@ -1092,7 +1131,7 @@ export function EquityTerminalPage() {
       </div>
 
       {/* Execution Modal — Matches OptionsOrderModal styling */}
-      {orderModalOpen && draft && (
+      {isOwner && orderModalOpen && draft && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
           <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0a0c10] p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">

@@ -5,6 +5,8 @@ import {
   ChevronDown, ChevronUp, Clock, Loader2, Newspaper, Play,
   RefreshCw, ShieldAlert, TrendingUp, Zap
 } from 'lucide-react';
+import { useAuth } from '@/context/AuthProvider';
+import { OWNER_EMAIL } from '@/features/auth/authService';
 
 interface NewsItem {
   title: string;
@@ -172,13 +174,15 @@ function PickDetailCard({
   sourceTag,
   forDate,
   onInspectBrief,
-  onArmed
+  onArmed,
+  canExecute = true,
 }: {
   pick: ResearchModelPick;
   sourceTag: 'PRE_MARKET' | 'DYNAMIC_LIVE';
   forDate?: string;
   onInspectBrief?: (ticker: string) => void;
   onArmed: (msg: string, isErr?: boolean) => void;
+  canExecute?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -186,6 +190,7 @@ function PickDetailCard({
   const refPrice = pick.livePrice ?? pick.lastClose ?? pick.price ?? pick.entryTrigger;
 
   const armTrigger = async () => {
+    if (!canExecute) return;
     setBusy(true);
     try {
       await axios.post('/api/equity-terminal/arm', {
@@ -322,19 +327,23 @@ function PickDetailCard({
       {/* Action Buttons Row */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            disabled={busy}
-            onClick={armTrigger}
-            className="rounded-lg bg-amber-500/15 border border-amber-500/30 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-50"
-          >
-            {busy ? 'Arming…' : 'Arm Auto-Trigger in Terminal'}
-          </button>
-          <button
-            onClick={() => openInTerminal(true)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-bold text-white ${isShort ? 'bg-red-600 hover:bg-red-500' : 'bg-emerald-600 hover:bg-emerald-500'}`}
-          >
-            {pick.action} in Stock Terminal
-          </button>
+          {canExecute && (
+            <>
+              <button
+                disabled={busy}
+                onClick={armTrigger}
+                className="rounded-lg bg-amber-500/15 border border-amber-500/30 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-50"
+              >
+                {busy ? 'Arming…' : 'Arm Auto-Trigger in Terminal'}
+              </button>
+              <button
+                onClick={() => openInTerminal(true)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold text-white ${isShort ? 'bg-red-600 hover:bg-red-500' : 'bg-emerald-600 hover:bg-emerald-500'}`}
+              >
+                {pick.action} in Stock Terminal
+              </button>
+            </>
+          )}
           <button
             onClick={() => openInTerminal(false)}
             className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white"
@@ -445,6 +454,7 @@ export function ResearchModelsPanel({
   mode: 'premarket' | 'dynamic';
   onSelectBrief?: (ticker: string) => void;
 }) {
+  const { isOwner } = useAuth();
   const [preMarket, setPreMarket] = useState<PreMarketReport | null>(null);
   const [dates, setDates] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -483,6 +493,7 @@ export function ResearchModelsPanel({
   }, []);
 
   const handleGeneratePreMarket = async () => {
+    if (!isOwner) return;
     setGeneratingPre(true);
     try {
       const { data } = await axios.post('/api/research/premarket/run', { force: true }, { timeout: 120000 });
@@ -548,6 +559,15 @@ export function ResearchModelsPanel({
 
   return (
     <div className="space-y-5">
+      {!isOwner && (
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+          <span className="font-bold uppercase tracking-wider text-amber-300">View-Only Research</span>
+          <span className="mx-2 text-amber-400/50">·</span>
+          <span>
+            You can inspect every setup, entry/SL/target level, brief, chart, and backtest result. Executing orders or generating scans is restricted to <strong>{OWNER_EMAIL}</strong>.
+          </span>
+        </div>
+      )}
       {banner && (
         <div className={`rounded-xl border px-4 py-2.5 text-sm font-medium ${banner.isErr ? 'border-red-500/30 bg-red-500/10 text-red-300' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'}`}>
           {banner.msg}
@@ -578,14 +598,16 @@ export function ResearchModelsPanel({
                     {dates.map(d => <option key={d} value={d}>{d}</option>)}
                   </select>
                 )}
-                <button
-                  disabled={generatingPre}
-                  onClick={handleGeneratePreMarket}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
-                >
-                  {generatingPre ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-                  {generatingPre ? 'Scanning NSE Universe…' : 'Generate Fresh Scan'}
-                </button>
+                {isOwner && (
+                  <button
+                    disabled={generatingPre}
+                    onClick={handleGeneratePreMarket}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {generatingPre ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                    {generatingPre ? 'Scanning NSE Universe…' : 'Generate Fresh Scan'}
+                  </button>
+                )}
                 <button
                   disabled={loadingBacktest}
                   onClick={runBacktest}
@@ -723,7 +745,7 @@ export function ResearchModelsPanel({
             <div className="rounded-xl border border-slate-800 bg-[#0a0a0a] p-8 text-center text-sm text-slate-400">Loading Pre-Market report…</div>
           ) : preList.length === 0 ? (
             <div className="rounded-xl border border-slate-800 bg-[#0a0a0a] p-8 text-center text-sm text-slate-400">
-              No {preSide} picks available yet. Click <strong>Generate Fresh Scan</strong> above.
+              No {preSide} picks available yet. {isOwner ? <>Click <strong>Generate Fresh Scan</strong> above.</> : 'Waiting for scheduled model scan.'}
             </div>
           ) : (
             <div className="space-y-3">
@@ -735,6 +757,7 @@ export function ResearchModelsPanel({
                   forDate={preMarket?.forDate}
                   onInspectBrief={onSelectBrief}
                   onArmed={notify}
+                  canExecute={isOwner}
                 />
               ))}
             </div>
@@ -814,6 +837,7 @@ export function ResearchModelsPanel({
                   forDate={dynamicData?.day || undefined}
                   onInspectBrief={onSelectBrief}
                   onArmed={notify}
+                  canExecute={isOwner}
                 />
               ))}
               {!(dynSide === 'bullish' ? dynamicData?.bullish?.length : dynamicData?.bearish?.length) && (

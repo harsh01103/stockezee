@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useAuth } from "@/context/AuthProvider";
+import { OWNER_EMAIL } from "@/features/auth/authService";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { OptionsSearch } from "@/features/options/components/OptionsSearch";
 import { OptionsChainTable } from "@/features/options/components/OptionsChainTable";
@@ -110,7 +111,7 @@ function mergeChainLtp(
 }
 
 export function OptionsPage() {
-  const { user } = useAuth();
+  const { user, isOwner } = useAuth();
   const [activeTab, setActiveTab] = useState("chain");
   const [selectedUnderlying, setSelectedUnderlying] = useState<OptionUnderlying | null>(DEFAULT_UNDERLYING);
   const [selectedExpiry, setSelectedExpiry] = useState<string>("");
@@ -462,6 +463,7 @@ export function OptionsPage() {
 
   // Handler: quick trade from chain (Buy/Sell buttons)
   const handleQuickTrade = (row: OptionChainRow, side: "CE" | "PE", action: "BUY" | "SELL") => {
+    if (!isOwner) return;
     setSelectedRow(row);
     setPaperSide(side);
     setOrderAction(action);
@@ -498,6 +500,16 @@ export function OptionsPage() {
             />
           </div>
         </div>
+
+        {!isOwner && (
+          <div className="mb-5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            <span className="font-bold uppercase tracking-wider text-amber-300">View-Only Mode</span>
+            <span className="mx-2 text-amber-400/50">·</span>
+            <span>
+              Signed in as <strong>{user?.email || "viewer"}</strong>. Live options chains, charts, analytics, and all ledger results are open to inspect; only <strong>{OWNER_EMAIL}</strong> can place or exit trades.
+            </span>
+          </div>
+        )}
 
         {/* Dashboard Overview */}
         <div className="mb-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -613,6 +625,7 @@ export function OptionsPage() {
                 onTrade={handleQuickTrade}
                 onDetails={handleOpenStrike}
                 onOpenChart={handleOpenChart}
+                canTrade={isOwner}
               />
             </TabsContent>
 
@@ -620,7 +633,9 @@ export function OptionsPage() {
               <LedgerSections
                 ledgerState={ledgerState}
                 rows={chain?.rows ?? []}
+                canTrade={isOwner}
                 onClose={(id, exit) => {
+                  if (!isOwner) return;
                   optionsApi.closeTrade(id, exit)
                     .then(setLedgerState)
                     .catch(e => alert(e.message));
@@ -715,14 +730,16 @@ export function OptionsPage() {
       />
 
       <OptionsOrderModal
-        isOpen={orderModalOpen}
+        isOpen={isOwner && orderModalOpen}
         onClose={() => setOrderModalOpen(false)}
         row={selectedRow}
         side={paperSide}
         action={orderAction}
         underlying={symbol}
         expiry={selectedExpiry}
+        canTrade={isOwner}
         onSubmit={(position) => {
+          if (!isOwner) return;
           optionsApi.openTrade({ ...position, entryPrice: position.entry })
             .then(setLedgerState)
             .catch(e => alert(e.message));

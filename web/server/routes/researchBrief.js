@@ -17,6 +17,7 @@ import {
     getDynamicLiveTop10
 } from '../services/compute/preMarketPicks.js';
 import { runLiveWalkForwardBacktest } from '../services/compute/equityBacktest.js';
+import { createOwnerGuard } from '../services/ownerAuth.js';
 
 const yahoo = new YahooFinance();
 const cache = new Map();
@@ -84,6 +85,7 @@ export async function loadSeries(ticker, supabase = null) {
 
 export function researchBriefRouter(supabase) {
     const router = Router();
+    const requireOwner = createOwnerGuard(supabase);
     router.get('/news/:symbol',async(req,res)=>{
         try {res.set('Cache-Control','no-store').json(await shareNews(req.params.symbol.trim().toUpperCase()));}
         catch {res.status(503).json({error:'Unable to retrieve news for this listing'});}
@@ -130,7 +132,7 @@ export function researchBriefRouter(supabase) {
             res.status(500).json({ error: err.message });
         }
     });
-    router.post('/premarket/run', async (req, res) => {
+    router.post('/premarket/run', requireOwner, async (req, res) => {
         try {
             const force = req.body?.force !== false;
             const forDate = typeof req.body?.forDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.forDate)

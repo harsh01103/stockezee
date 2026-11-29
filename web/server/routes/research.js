@@ -8,6 +8,7 @@ import crypto from 'crypto';
 import { regimeEngine } from '../services/regime/regimeEngine.js';
 import { researchBriefRouter } from './researchBrief.js';
 import { completedBars } from '../services/compute/priceResearch.js';
+import { createOwnerGuard } from '../services/ownerAuth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,6 +19,7 @@ const supabaseKey = process.env.SUPABASE_SERVICE_ROLE;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const router = express.Router();
+const requireOwner = createOwnerGuard(supabase);
 router.use(researchBriefRouter(supabase));
 
 /**
@@ -114,7 +116,7 @@ router.get('/stock/:symbol', async (req, res) => {
  * POST /api/research/run
  * Triggers the full nightly research pipeline.
  */
-router.post('/run', async (req, res) => {
+router.post('/run', requireOwner, async (req, res) => {
     try {
         const runId = await startNightlyPipeline(crypto.randomUUID());
         res.json({ success: true, runId, message: 'Pipeline started.' });

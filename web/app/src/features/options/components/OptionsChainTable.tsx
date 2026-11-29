@@ -63,6 +63,7 @@ const LegCell = memo(function LegCell({
   onTrade,
   onDetails,
   onOpenChart,
+  canTrade = true,
 }: {
   leg: OptionLeg;
   side: "CE" | "PE";
@@ -71,6 +72,7 @@ const LegCell = memo(function LegCell({
   onTrade: (action: "BUY" | "SELL") => void;
   onDetails: () => void;
   onOpenChart: () => void;
+  canTrade?: boolean;
 }) {
   return (
     <div
@@ -104,20 +106,24 @@ const LegCell = memo(function LegCell({
         className="absolute inset-0 flex items-center justify-end gap-1 px-2 opacity-0 group-hover:opacity-100 transition-opacity bg-gradient-to-l from-[#0c1420] via-[#0c1420]/95 to-transparent pointer-events-none group-hover:pointer-events-auto"
         onClick={onOpenChart}
       >
-        <button
-          onClick={(e) => { e.stopPropagation(); onTrade("BUY"); }}
-          className="px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-caption font-bold uppercase tracking-wider hover:bg-emerald-500/30 transition-colors"
-          title={`Buy ${side}`}
-        >
-          B
-        </button>
-        <button
-          onClick={(e) => { e.stopPropagation(); onTrade("SELL"); }}
-          className="px-2.5 py-1 rounded-md bg-red-500/20 text-red-400 border border-red-500/30 text-caption font-bold uppercase tracking-wider hover:bg-red-500/30 transition-colors"
-          title={`Sell ${side}`}
-        >
-          S
-        </button>
+        {canTrade && (
+          <>
+            <button
+              onClick={(e) => { e.stopPropagation(); onTrade("BUY"); }}
+              className="px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-caption font-bold uppercase tracking-wider hover:bg-emerald-500/30 transition-colors"
+              title={`Buy ${side}`}
+            >
+              B
+            </button>
+            <button
+              onClick={(e) => { e.stopPropagation(); onTrade("SELL"); }}
+              className="px-2.5 py-1 rounded-md bg-red-500/20 text-red-400 border border-red-500/30 text-caption font-bold uppercase tracking-wider hover:bg-red-500/30 transition-colors"
+              title={`Sell ${side}`}
+            >
+              S
+            </button>
+          </>
+        )}
         <button
           onClick={(e) => { e.stopPropagation(); onWatch(); }}
           className={`p-1 rounded-md transition-colors ${isWatched ? "text-amber-400" : "text-white/40 hover:text-amber-400"}`}
@@ -145,6 +151,7 @@ const ChainRow = memo(function ChainRow({
   onTrade,
   onDetails,
   onOpenChart,
+  canTrade = true,
 }: {
   row: OptionChainRow;
   watchlist: WatchlistItem[];
@@ -153,6 +160,7 @@ const ChainRow = memo(function ChainRow({
   onTrade: (row: OptionChainRow, side: "CE" | "PE", action: "BUY" | "SELL") => void;
   onDetails: (row: OptionChainRow) => void;
   onOpenChart: (contractSymbol: string, title: string) => void;
+  canTrade?: boolean;
 }) {
   const ceWatched = watchlist.some((w) => w.contractSymbol === row.call.contractSymbol);
   const peWatched = watchlist.some((w) => w.contractSymbol === row.put.contractSymbol);
@@ -169,6 +177,7 @@ const ChainRow = memo(function ChainRow({
           onTrade={(action) => onTrade(row, "CE", action)}
           onDetails={() => onDetails(row)}
           onOpenChart={() => onOpenChart(row.call.contractSymbol, `${row.strike} CE`)}
+          canTrade={canTrade}
         />
       </div>
 
@@ -196,6 +205,7 @@ const ChainRow = memo(function ChainRow({
           onTrade={(action) => onTrade(row, "PE", action)}
           onDetails={() => onDetails(row)}
           onOpenChart={() => onOpenChart(row.put.contractSymbol, `${row.strike} PE`)}
+          canTrade={canTrade}
         />
       </div>
     </div>
@@ -214,6 +224,7 @@ export function OptionsChainTable({
   onTrade,
   onDetails,
   onOpenChart,
+  canTrade = true,
 }: {
   rows: OptionChainRow[];
   filters: ChainFilters;
@@ -226,6 +237,7 @@ export function OptionsChainTable({
   onTrade: (row: OptionChainRow, side: "CE" | "PE", action: "BUY" | "SELL") => void;
   onDetails: (row: OptionChainRow) => void;
   onOpenChart: (contractSymbol: string, title: string) => void;
+  canTrade?: boolean;
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -355,6 +367,7 @@ export function OptionsChainTable({
                     onTrade={onTrade}
                     onDetails={onDetails}
                     onOpenChart={onOpenChart}
+                    canTrade={canTrade}
                   />
                 ))}
               </div>

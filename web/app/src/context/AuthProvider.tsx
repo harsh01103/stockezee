@@ -1,10 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { EMAIL_LINK_ERROR, OPENED_CONFIRMATION_LINK, authService, type AuthMode, type AuthUser } from '@/features/auth/authService';
+import axios from 'axios';
+import {
+  EMAIL_LINK_ERROR,
+  OPENED_CONFIRMATION_LINK,
+  authService,
+  isOwnerEmail,
+  type AuthMode,
+  type AuthUser,
+} from '@/features/auth/authService';
 
 interface AuthContextType {
   /** Truthy whenever a user is signed in (kept for components that only check for a session). */
   session: { user: AuthUser } | null;
   user: AuthUser | null;
+  isOwner: boolean;
   loading: boolean;
   mode: AuthMode;
   /** True after the user opened a Supabase password-recovery link: show the "set new password" form. */
@@ -20,6 +29,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType>({
   session: null,
   user: null,
+  isOwner: false,
   loading: true,
   mode: authService.mode,
   recovery: false,
@@ -39,6 +49,22 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [justVerified, setJustVerified] = useState(false);
   // While a confirmation link is being turned into "verified, please log in", ignore the temporary session.
   const confirming = useRef(OPENED_CONFIRMATION_LINK);
+
+  useEffect(() => {
+    const id = axios.interceptors.request.use(async (config) => {
+      const url = String(config.url || '');
+      const isApiCall = url.startsWith('/api') || url.startsWith(`${window.location.origin}/api`);
+      if (isApiCall && !config.headers?.Authorization) {
+        const token = await authService.getAccessToken();
+        if (token) {
+          config.headers = config.headers ?? {};
+          config.headers.Authorization = `Bearer ${token}`;
+        }
+      }
+      return config;
+    });
+    return () => axios.interceptors.request.eject(id);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -72,11 +98,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setUser(null);
   }, []);
 
-  const value = useMemo<AuthContextType>(
-    () => ({
+  const value = useMemo<AuthContextType>(() => {
+    // While a recovery link is being completed the temporary session must not unlock the app.
+    const activeUser = recovery ? null : user;
+    return {
       session: user ? { user } : null,
-      // While a recovery link is being completed the temporary session must not unlock the app.
-      user: recovery ? null : user,
+      user: activeUser,
+      isOwner: isOwnerEmail(activeUser?.email),
       loading,
       mode: authService.mode,
       recovery,
@@ -84,9 +112,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       justVerified,
       linkError: EMAIL_LINK_ERROR,
       logout,
-    }),
-    [user, loading, recovery, justVerified, logout],
-  );
+    };
+  }, [user, loading, recovery, justVerified, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

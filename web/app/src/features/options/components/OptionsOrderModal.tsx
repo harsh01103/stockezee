@@ -11,6 +11,7 @@ export function OptionsOrderModal({
   underlying,
   expiry,
   onSubmit,
+  canTrade = true,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -20,6 +21,7 @@ export function OptionsOrderModal({
   underlying: string;
   expiry: string;
   onSubmit: (position: NewPaperOrder) => void;
+  canTrade?: boolean;
 }) {
   const [qty, setQty] = useState(1);
   const [orderType, setOrderType] = useState<"MARKET" | "LIMIT">("MARKET");
@@ -125,7 +127,9 @@ export function OptionsOrderModal({
               </div>
             </div>
             <button
+              disabled={!canTrade}
               onClick={() => {
+                if (!canTrade) return;
                 onSubmit({
                   contractSymbol: leg.contractSymbol,
                   underlying,
@@ -140,11 +144,11 @@ export function OptionsOrderModal({
                 });
                 onClose();
               }}
-              className={`rounded-xl px-8 py-3 text-sm font-bold uppercase tracking-widest text-white shadow-lg transition-all hover:-translate-y-0.5 ${
+              className={`rounded-xl px-8 py-3 text-sm font-bold uppercase tracking-widest text-white shadow-lg transition-all hover:-translate-y-0.5 disabled:opacity-40 disabled:cursor-not-allowed ${
                 action === "BUY" ? "bg-emerald-500 hover:bg-emerald-400 hover:shadow-emerald-500/25" : "bg-red-500 hover:bg-red-400 hover:shadow-red-500/25"
               }`}
             >
-              {action}
+              {canTrade ? action : "View Only"}
             </button>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { authService } from "@/features/auth/authService";
 import type {
   AnalyticsResponse,
   ChartCandle,
@@ -24,8 +25,13 @@ export interface LtpResponse {
   generatedAt: string;
 }
 
+async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  const token = await authService.getAccessToken().catch(() => null);
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
 async function requestJson<T>(input: string) {
-  const response = await fetch(input);
+  const response = await fetch(input, { headers: await authHeaders() });
   if (!response.ok) {
     let message = `Request failed: ${response.status}`;
     try {
@@ -82,19 +88,25 @@ export const optionsApi = {
   async openTrade(tradeData: any) {
     const res = await fetch("/api/ledger/trade", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ action: "OPEN", tradeData })
     });
-    if (!res.ok) throw new Error("Failed to open trade");
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({})) as { error?: string };
+      throw new Error(errBody.error || "Failed to open trade");
+    }
     return (await res.json()) as import("../types").LedgerState;
   },
   async closeTrade(tradeId: string, exitPrice: number) {
     const res = await fetch("/api/ledger/trade", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ action: "CLOSE", tradeId, exitPrice })
     });
-    if (!res.ok) throw new Error("Failed to close trade");
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({})) as { error?: string };
+      throw new Error(errBody.error || "Failed to close trade");
+    }
     return (await res.json()) as import("../types").LedgerState;
   }
 };

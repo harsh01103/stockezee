@@ -27,6 +27,7 @@ const { EMA, RSI, MACD, BollingerBands, VWAP, ADX } = ti;
 const yahooFinance = new YahooFinance();
 const parser = new Parser();
 import { monitoringRouter } from "./routes/monitoring.js";
+import { createOwnerGuard } from "./services/ownerAuth.js";
 import { UniverseBuilder } from "./services/universe/universeBuilder.js";
 import { getLedgerState, openTrade, closeTrade } from "./services/ledgerService.js";
 import { parseTelegramSignal } from "./services/signalParser.js";
@@ -65,6 +66,7 @@ if (hasResearchDatabase) {
 }
 app.use('/api/equity-terminal', equityTerminalRouter(researchSupabase));
 app.use('/api/auth', authRouter(researchSupabase));
+const requireLedgerOwner = createOwnerGuard(researchSupabase, { allowLocalWorker: true });
 
 // =========================================================
 // GLOBAL SAFETY MODE: SIMULATION / PAPER TRADING
@@ -486,7 +488,7 @@ app.get("/api/model-ledger", (req, res) => {
     res.json(getModelLedger());
 });
 
-app.post("/api/ledger/trade", (req, res) => {
+app.post("/api/ledger/trade", requireLedgerOwner, (req, res) => {
     try {
         const { action, tradeData, tradeId, exitPrice, exitReason } = req.body;
         
@@ -505,7 +507,7 @@ app.post("/api/ledger/trade", (req, res) => {
     }
 });
 
-app.delete("/api/ledger/pending", (req, res) => {
+app.delete("/api/ledger/pending", requireLedgerOwner, (req, res) => {
     const contractSymbols = Array.isArray(req.body?.contractSymbols) ? req.body.contractSymbols : [];
     if (contractSymbols.length > 0) {
         const removed = removePendingSignals(contractSymbols);
@@ -516,7 +518,7 @@ app.delete("/api/ledger/pending", (req, res) => {
     res.json({ success: true, cleared });
 });
 
-app.post("/api/ledger/pending", (req, res) => {
+app.post("/api/ledger/pending", requireLedgerOwner, (req, res) => {
     try {
         const signal = req.body?.signal;
         if (!signal || !signal.contractSymbol || !signal.limitPrice) {
@@ -538,7 +540,7 @@ app.post("/api/ledger/pending", (req, res) => {
     }
 });
 
-app.post("/api/signals/webhook", (req, res) => {
+app.post("/api/signals/webhook", requireLedgerOwner, (req, res) => {
     try {
         const { message, features, model_version, strategy_name } = req.body;
         if (!message) return res.status(400).json({ error: "Missing message body" });
