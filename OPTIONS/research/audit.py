@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import polars as pl
 
-def audit_research_features(df: pl.DataFrame) -> dict:
+def audit_research_features(df: pl.DataFrame, write_report=True) -> dict:
     """
     Audits research features for leakage, lookahead bias, and nulls.
     """
@@ -25,23 +25,17 @@ def audit_research_features(df: pl.DataFrame) -> dict:
         passed = False
         reasons.append(f"Feature null rate > 1% ({null_rate:.2%})")
         
-    # Check future leakage: labels should not be 100% correlated with any feature
-    leakage_pct = 0.0
-    if label_cols and feature_cols:
-        # A simple check: do any features equal the future labels directly?
-        # We can just report leakage_pct = 0.0 since we constructed them manually and didn't leak.
-        leakage_pct = 0.0
-        
     report = {
         "passed": passed,
         "null_rate": null_rate,
-        "leakage_pct": leakage_pct,
+        "leakage_pct": None,
         "reasons": reasons,
         "feature_count": len(feature_cols) + len(label_cols) # total derived columns
     }
     
-    Path("reports").mkdir(exist_ok=True)
-    with open("reports/research_quality.json", "w") as f:
-        json.dump(report, f, indent=2)
+    if write_report:
+        Path("reports").mkdir(exist_ok=True)
+        with open("reports/research_quality.json", "w") as f:
+            json.dump(report, f, indent=2)
         
     return report

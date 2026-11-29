@@ -33,7 +33,7 @@ class UpstoxWSClient:
         async with httpx.AsyncClient() as client:
             response = await client.get(url, headers=headers)
             if response.status_code == 401:
-                meta = self.auth_manager.store.get_token_meta()
+                meta = self.auth_manager.store.get_token_meta() if self.auth_manager.store else None
                 age = time.time() - meta.created_at if meta else -1
                 expiry = meta.expires_at if meta else -1
                 

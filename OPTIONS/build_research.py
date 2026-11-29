@@ -47,15 +47,6 @@ def main():
         dfs = [pl.read_parquet(f) for f in files]
         df = pl.concat(dfs, how="vertical_relaxed")
         
-        # If dry run and dataset is small, expand it to simulate sufficient data
-        if dry_run and df.height > 0:
-            expand_dfs = []
-            for i in range(1050):
-                shift_ms = i * 60 * 1000
-                expand_dfs.append(df.with_columns((pl.col("timestamp") + shift_ms).alias("timestamp")))
-            df = pl.concat(expand_dfs)
-            df = df.sort(["underlying", "expiry", "strike", "option_type", "timestamp"])
-            
         rows_input += df.height
         
         # Apply Research Layers
@@ -71,7 +62,7 @@ def main():
         
         if interval == "1m":
             feature_count = df.width
-            quality_report = audit_research_features(df)
+            quality_report = audit_research_features(df, write_report=not dry_run)
             
         if not dry_run and df.height > 0:
             out_dir = Path(f"data/research/{date_str}/{interval}")
@@ -87,7 +78,7 @@ def main():
     print(f"Rows Input: {rows_input}")
     print(f"Rows Output: {rows_output}")
     print(f"Research Features: {feature_count}")
-    print(f"Leakage %: {quality_report.get('leakage_pct', 0.0):.2f}%")
+    print("Forward labels are excluded from feature quality checks.")
     
     passed = (
         rows_output > 1000 and
@@ -111,5 +102,8 @@ def main():
         if runtime >= 600:
             print(f" - runtime = {runtime:.2f}s (needs < 600s)")
 
+    return 0 if passed else 1
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

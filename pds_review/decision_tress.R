@@ -17,8 +17,8 @@ file_candidates <- c(
   "data/options_trade_signals_sample.csv",
   "options_trade_signals_sample.csv",
   "OPTIONS/data/options_trade_signals_sample.csv",
-  "C:/Harsh/StockProject/HARSH/OPTIONS!!!!!/data/options_trade_signals_sample.csv",
-  "C:/Harsh/StockProject/HARSH/OPTIONS!!!!!/OPTIONS/data/options_trade_signals_sample.csv"
+  "C:/Harsh/StockProject/HARSH/stockezee/data/options_trade_signals_sample.csv",
+  "C:/Harsh/StockProject/HARSH/stockezee/OPTIONS/data/options_trade_signals_sample.csv"
 )
 
 target_file <- NULL

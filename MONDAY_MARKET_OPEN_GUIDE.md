@@ -8,8 +8,8 @@ This guide walks you through starting the complete Options Platform on Monday mo
 
 The platform consists of **4 interconnected components**:
 
-1. **`stock webpage - Copy\server` (`node index.js`)**: Express backend providing REST APIs for option chains, quotes, and paper trading ledger on port 4000.
-2. **`stock webpage - Copy\app` (`npm run dev`)**: Vite + React frontend dashboard on port 5173.
+1. **`web\server` (`node index.js`)**: Express backend providing REST APIs for option chains, quotes, and paper trading ledger on port 4000.
+2. **`web\app` (`npm run dev`)**: Vite + React frontend dashboard on port 5173.
 3. **`OPTIONS` (`python recorder.py`)**: **Upstox Market Data Feed Recorder**. Connects to Upstox WebSocket V2 (Protobuf), subscribes to 62 dynamic option strikes across NIFTY & BANKNIFTY, flushes Parquet files, and streams ticks via UDP port 5005.
 4. **`OPTIONS` (`python runner.py`)**: **Quant Execution Engine**. Consumes the live tick stream from `recorder.py`, computes Black-Scholes Greeks, VWOIM, Market Regime, Kelly position sizing, and outputs real-time trade signals to `reports/live_trade_ideas.csv`.
 
@@ -18,7 +18,7 @@ The platform consists of **4 interconnected components**:
 ## ⚡ Option 1: 1-Click Startup (Recommended)
 
 Just double-click:
-📂 `c:\Harsh\StockProject\HARSH\OPTIONS!!!!!\START_OPTIONS_SYSTEM.bat`
+📂 `c:\Harsh\StockProject\HARSH\stockezee\START_OPTIONS_SYSTEM.bat`
 
 It automatically:
 1. Launches the **Backend API Server** (`localhost:4000`)
@@ -37,7 +37,7 @@ If you prefer opening terminals manually, open 4 separate PowerShell or Command 
 
 ### Terminal 1: Backend API (8:45 AM – 9:00 AM)
 ```powershell
-cd "c:\Harsh\StockProject\HARSH\OPTIONS!!!!!\stock webpage - Copy\server"
+cd "c:\Harsh\StockProject\HARSH\stockezee\web\server"
 node index.js
 ```
 *Output: `✅ Backend running on http://localhost:4000`*
@@ -57,7 +57,7 @@ node index.js
 
 ### Terminal 2: Frontend Web UI
 ```powershell
-cd "c:\Harsh\StockProject\HARSH\OPTIONS!!!!!\stock webpage - Copy\app"
+cd "c:\Harsh\StockProject\HARSH\stockezee\web\app"
 npm run dev
 ```
 *Output: `Local: http://localhost:5173/`*
@@ -66,7 +66,7 @@ npm run dev
 
 ### Terminal 3: Upstox Feed Recorder (`recorder.py`)
 ```powershell
-cd "c:\Harsh\StockProject\HARSH\OPTIONS!!!!!\OPTIONS"
+cd "c:\Harsh\StockProject\HARSH\stockezee\OPTIONS"
 python recorder.py
 ```
 *Output:*
@@ -81,7 +81,7 @@ python recorder.py
 
 ### Terminal 4: Quant Execution Engine (`runner.py`)
 ```powershell
-cd "c:\Harsh\StockProject\HARSH\OPTIONS!!!!!\OPTIONS"
+cd "c:\Harsh\StockProject\HARSH\stockezee\OPTIONS"
 python runner.py
 ```
 *Output:*

@@ -1,0 +1,19 @@
+# Index trend model, PAPER forward test only (no broker orders are placed).
+# NIFTY 50 ETF while NIFTY is above its 100-day average, liquid ETF otherwise. No leverage.
+# Source: research/etf_model.py, 14 Nov 2026 (rules ranked on 2008-2017, checked on 2018-2026);
+# see docs/MODEL_CARD.md. Trades are written to reports/index_trend_ledger.json.
+#
+# Modelled after costs, before tax: 12.0% a year over 2008-2026, 10.5% over 2018-2026, 8.3% over
+# 2023-2026; average month about 1%; worst month -7%; largest drawdown -14.5%; worst year -8.4%.
+enabled: true
+underlying: NIFTY
+capital: 500000                 # rupees, its own account (separate from the overnight model's)
+ma_days: 100                    # hold the index ETF while NIFTY is above its average of this many closes
+decision_time_ist: "15:25"
+decision_window_minutes: 4      # keep trying until 15:29 if the index price is missing
+switch_cost_pct: 0.08           # brokerage, STT, stamp duty, exchange, DP charge and spreads, per switch
+dividend_yield_pct: 1.2         # NIFTY 50 dividends received by the ETF
+expense_pct: 0.05               # index ETF expense ratio
+liquid_yield_pct: 5.8           # liquid ETF yield (set to the current rate)
+liquid_cost_pct: 0.25           # liquid ETF expense and tracking
+history_max_age_days: 5         # daily closes older than this are refreshed from Yahoo Finance first

@@ -1,21 +1,21 @@
 import pytest
 from market.decoder import ProtobufDecoder
-from market.proto import MarketDataFeed_pb2 as pb
+from market.proto import MarketDataFeedV3_pb2 as pb
 
 def test_decoder_success_rate():
     decoder = ProtobufDecoder()
     
     # Create valid dummy payload
     feed_response = pb.FeedResponse()
-    feed_response.type = pb.FeedResponse.live_feed
+    feed_response.type = pb.live_feed
     
     feed = feed_response.feeds["NSE_FO|NIFTY24JUN23000CE"]
-    feed.fullFeed.ltp = 150.5
-    feed.fullFeed.oi = 12000
-    feed.fullFeed.vtt = 500
+    feed.fullFeed.marketFF.ltpc.ltp = 150.5
+    feed.fullFeed.marketFF.oi = 12000
+    feed.fullFeed.marketFF.vtt = 500
     
     # Empty market level for quotes
-    feed.fullFeed.marketLevel.bidAskQuote.add(bp=150.0, bq=50, ap=151.0, aq=50)
+    feed.fullFeed.marketFF.marketLevel.bidAskQuote.add(bidP=150.0, bidQ=50, askP=151.0, askQ=50)
     
     payload = feed_response.SerializeToString()
     

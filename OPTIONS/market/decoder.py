@@ -4,7 +4,7 @@ from typing import List, Optional
 from enum import Enum
 
 from market.proto import MarketDataFeedV3_pb2 as pb
-from market.schema import MarketTick
+from market.schema import BOOK_FIELDS, DEPTH_LEVELS, MarketTick
 
 class FeedType(str, Enum):
     LTPC = "LTPC"
@@ -40,7 +40,8 @@ class ProtobufDecoder:
             for instrument_key, feed in feed_response.feeds.items():
                 feed_type = FeedType.UNKNOWN
                 if instrument_key not in self.state:
-                    self.state[instrument_key] = {"ltp": 0.0, "ltt": 0, "bid": 0.0, "ask": 0.0, "volume": 0, "oi": 0, "obi": 0.0}
+                    self.state[instrument_key] = {"ltp": 0.0, "ltt": 0, "bid": 0.0, "ask": 0.0, "volume": 0, "oi": 0, "obi": 0.0,
+                                                  **{f: 0.0 for f in BOOK_FIELDS}}
                 
                 state = self.state[instrument_key]
                 missing = []
@@ -53,7 +54,7 @@ class ProtobufDecoder:
                     if ltpc.ltt: state["ltt"] = ltpc.ltt
                     missing.extend(["bid", "ask", "volume", "oi"])
                     
-                if feed.HasField("fullFeed"):
+                elif feed.HasField("fullFeed"):
                     feed_type = FeedType.FULL_FEED
                     self.metrics.full_feed_count += 1
                     ff = feed.fullFeed
@@ -63,14 +64,24 @@ class ProtobufDecoder:
                         if mff.HasField("ltpc"):
                             if mff.ltpc.ltp: state["ltp"] = mff.ltpc.ltp
                             if mff.ltpc.ltt: state["ltt"] = int(mff.ltpc.ltt)
+                            if mff.ltpc.ltq: state["ltq"] = float(mff.ltpc.ltq)
                         if mff.vtt: state["volume"] = int(mff.vtt)
                         if mff.oi: state["oi"] = float(mff.oi)
+                        if mff.atp: state["atp"] = float(mff.atp)
+                        if mff.iv: state["iv"] = float(mff.iv)
+                        if mff.tbq: state["tbq"] = float(mff.tbq)
+                        if mff.tsq: state["tsq"] = float(mff.tsq)
+                        if mff.HasField("optionGreeks"):
+                            g = mff.optionGreeks
+                            for name in ("delta", "gamma", "theta", "vega"):
+                                value = getattr(g, name)
+                                if value: state[name] = float(value)
                         
                         if mff.HasField("marketLevel") and len(mff.marketLevel.bidAskQuote) > 0:
                             # Extract Level 1 quotes for spread/pricing
                             quote = mff.marketLevel.bidAskQuote[0]
-                            if quote.bidP: state["bid"] = quote.bidP
-                            if quote.askP: state["ask"] = quote.askP
+                            state["bid"] = quote.bidP
+                            state["ask"] = quote.askP
                             
                             # Calculate Order Book Imbalance (OBI) across all available levels (up to 5)
                             sum_bid_q = 0
@@ -80,10 +91,21 @@ class ProtobufDecoder:
                                 if q.askQ: sum_ask_q += q.askQ
                             if (sum_bid_q + sum_ask_q) > 0:
                                 state["obi"] = (sum_bid_q - sum_ask_q) / (sum_bid_q + sum_ask_q)
+
+                            # Keep every level: the book is sent whole, so levels not sent are empty
+                            levels = mff.marketLevel.bidAskQuote
+                            state["depth_levels"] = min(len(levels), DEPTH_LEVELS)
+                            for i in range(DEPTH_LEVELS):
+                                q = levels[i] if i < len(levels) else None
+                                state[f"bid_p{i + 1}"] = float(q.bidP) if q else 0.0
+                                state[f"bid_q{i + 1}"] = float(q.bidQ) if q else 0.0
+                                state[f"ask_p{i + 1}"] = float(q.askP) if q else 0.0
+                                state[f"ask_q{i + 1}"] = float(q.askQ) if q else 0.0
                         else:
                             missing.extend(["bid", "ask", "obi"])
                             
                     elif ff.HasField("indexFF"):
+                        feed_type = FeedType.INDEX_FF
                         iff = ff.indexFF
                         if iff.HasField("ltpc"):
                             if iff.ltpc.ltp: state["ltp"] = iff.ltpc.ltp
@@ -93,9 +115,17 @@ class ProtobufDecoder:
                     else:
                         missing.extend(["bid", "ask", "volume", "oi"])
                         
-                elif feed.HasField("optionGreeks"):
+                elif feed.HasField("firstLevelWithGreeks"):
                     feed_type = FeedType.OPTION_GREEKS
-                    missing.extend(["ltp", "bid", "ask", "volume", "oi"])
+                    level = feed.firstLevelWithGreeks
+                    if level.HasField("ltpc"):
+                        state.update(ltp=level.ltpc.ltp, ltt=level.ltpc.ltt, ltq=level.ltpc.ltq)
+                    if level.HasField("firstDepth"):
+                        state.update(bid=level.firstDepth.bidP, ask=level.firstDepth.askP)
+                    state.update(volume=int(level.vtt), oi=level.oi, iv=level.iv)
+                    if level.HasField("optionGreeks"):
+                        for name in ("delta", "gamma", "theta", "vega"):
+                            state[name] = getattr(level.optionGreeks, name)
                     
                 else:
                     self.metrics.unknown_feeds += 1
@@ -173,7 +203,8 @@ class ProtobufDecoder:
                     latency_ms=0.0,
                     record_id=instrument_key,
                     feed_type=feed_type.value,
-                    missing_fields=missing
+                    missing_fields=missing,
+                    **{f: state[f] for f in BOOK_FIELDS}
                 ))
                     
             self.metrics.total_decoded += 1

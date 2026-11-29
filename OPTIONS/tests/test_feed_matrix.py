@@ -1,6 +1,6 @@
 import pytest
 from market.decoder import ProtobufDecoder, FeedType
-from market.proto import MarketDataFeed_pb2 as pb
+from market.proto import MarketDataFeedV3_pb2 as pb
 
 def test_feed_matrix():
     decoder = ProtobufDecoder()
@@ -13,11 +13,11 @@ def test_feed_matrix():
     
     # 2. IndexFF
     feed2 = feed_response.feeds["NSE_INDEX|Nifty 50"]
-    feed2.indexFF.ltp = 23000.0
+    feed2.fullFeed.indexFF.ltpc.ltp = 23000.0
     
     # 3. OptionGreeks
     feed3 = feed_response.feeds["NSE_FO|NIFTY24JUN23500PE"]
-    feed3.optionGreeks.iv = 15.5
+    feed3.firstLevelWithGreeks.iv = 15.5
     
     payload = feed_response.SerializeToString()
     ticks = decoder.decode(payload)

@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timedelta
 
-with open(r"C:\Users\kpn_i\Downloads\PROJECTS\stock webpage - Copy\server\data\ledger.json", "r", encoding="utf-8") as f:
+with open(r"C:\Users\kpn_i\Downloads\PROJECTS\web\server\data\ledger.json", "r", encoding="utf-8") as f:
     data = json.load(f)
 
 trades = data["trades"]

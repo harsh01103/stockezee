@@ -30,7 +30,7 @@ def main():
 
     # 2. Start Recorder flow
     if not auth_manager.is_token_valid():
-        logger.error("No valid Upstox token found. Please run `python recorder.py --auth` first.")
+        logger.error("No valid Upstox token found. Log in at http://localhost:4000/login, then start recorder.py again.")
         return
         
     logger.info(f"Initializing Market Recorder (dry_run={args.dry_run})...")

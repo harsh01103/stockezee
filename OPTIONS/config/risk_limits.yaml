@@ -1,0 +1,7 @@
+# Loss limits for the paper strategies (expiry condor, gap follow, overnight). See strategies/risk.py.
+# Adjusted for balanced growth and avoiding unnecessary trade skipping.
+enabled: true
+capital: 500000                 # rupees
+max_loss_per_trade_pct: 4.0     # adjusted from 2.5% to allow proper 1-lot positioning
+max_loss_per_month_pct: 8.0     # adjusted from 3.0% to provide healthy drawdown buffer
+max_lots: 50

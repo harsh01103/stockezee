@@ -78,7 +78,7 @@ def test_nse_tls_cffi_fingerprint():
 
 #### B. Integration Testing: Express Gateway Webhook & AutoTrader Router
 ```javascript
-// Location: stock webpage - Copy/test_pipeline.js & server/testWebhook.js
+// Location: web/test_pipeline.js & server/testWebhook.js
 import axios from 'axios';
 import assert from 'assert';
 
@@ -219,7 +219,7 @@ The end-to-end system demo traces seven execution stages:
 
 ### Stage 1: Ingestion Launch Terminal Output
 ```text
-PS C:\Harsh\StockProject\HARSH\OPTIONS!!!!!> .\START_OPTIONS_SYSTEM.bat
+PS C:\Harsh\StockProject\HARSH\stockezee> .\START_OPTIONS_SYSTEM.bat
 
 [09:14:55.120] [INFO] Connecting to Upstox WebSocket V2 (Binary Protobuf Stream)...
 [09:14:55.342] [INFO] WebSocket Handshake SUCCESS: Subscribed to 62 dynamic strikes.

@@ -78,3 +78,53 @@ desktop.ini
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# 9. Data files, R artefacts and crash/diagnostic dumps (never commit these)
+*.csv
+*.tsv
+*.RData
+*.Rdata
+*.rdata
+*.rds
+.RDataTmp
+Rplots.pdf
+crash*.txt
+crash*.log
+*dump.txt
+error.log
+heartbeat.txt
+heartbeat.json
+paper_events/
+OPTIONS/reports/
+OPTIONS/runtime/
+logs/
+*.zip
+
+# 10. Scratch / temp files
+tmp_*
+temp_*
+scratch_*
+.shots/
+
+# 11. Test & tooling output
+test-results/
+playwright-report/
+coverage/
+.coverage
+*.tsbuildinfo
+
+# 12. Personal resume, IDE scratch & live runtime state
+.claude/
+.vite/
+resume/
+web/server/data/
+web/app/_to_delete/
+web/app/*.tgz
+web/*.tgz
+*.bat
+IEEE_Access_submission/
+OPTIONS/backtest/results/
+OPTIONS/backtest/signals/
+OPTIONS/backtest/ml/
+data/
+

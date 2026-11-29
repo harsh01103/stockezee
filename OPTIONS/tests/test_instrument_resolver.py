@@ -126,3 +126,17 @@ def test_resolve_no_fallback_available():
     # Requesting 05-Jul-2024, no future expiries available
     key = resolver.resolve("NIFTY", "05-Jul-2024", 23500.0, "CE")
     assert key is None
+from datetime import date as session_date
+
+
+def test_recorder_selects_listed_monthly_call_and_next_expiry_on_expiry_day():
+    from market.instrument_resolver import InstrumentResolver
+    resolver = InstrumentResolver()
+    dates = {"2026-11-23", "2026-12-01", "2026-12-29", "2027-01-05"}
+    resolver.expiries_by_underlying["NIFTY"] = dates
+    resolver.monthly_expiries["NIFTY"] = {"2026-12-29"}
+    for expiry in dates:
+        for kind in ("CE", "PE"):
+            resolver.lookup_table[f"NIFTY_{expiry}_25000.0_{kind}"] = f"{expiry}{kind}"
+    keys = resolver.subscription_keys("NIFTY", 25000, session_date(2026, 11, 23), 12)
+    assert keys == {"2026-11-23CE", "2026-11-23PE", "2026-12-01CE", "2026-12-01PE", "2026-12-29CE"}

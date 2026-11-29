@@ -21,7 +21,7 @@ train_option_scoring_model <- function() {
     "OPTIONS/data/options_trade_signals_sample.csv",
     "../data/options_trade_signals_sample.csv",
     "../../options_trade_signals_sample.csv",
-    "C:/Harsh/StockProject/HARSH/OPTIONS!!!!!/options_trade_signals_sample.csv"
+    "C:/Harsh/StockProject/HARSH/stockezee/options_trade_signals_sample.csv"
   )
   target_file <- NULL
   for (fp in file_paths) {

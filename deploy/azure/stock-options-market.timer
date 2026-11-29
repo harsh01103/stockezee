@@ -1,0 +1,10 @@
+[Unit]
+Description=Check NSE worker schedule
+
+[Timer]
+OnBootSec=5s
+OnCalendar=*-*-* *:*:00,15,30,45
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

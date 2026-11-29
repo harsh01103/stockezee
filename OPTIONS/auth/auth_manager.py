@@ -19,14 +19,15 @@ from auth.upstox_auth import UpstoxAuthClient
 
 class AuthManager:
     def __init__(self):
-        self.store = TokenStore()
+        self.analytics_token = os.getenv("UPSTOX_ANALYTICS_TOKEN")
+        self.store = None if self.analytics_token else TokenStore()
         
         # Load from environment
         api_key = os.getenv("UPSTOX_API_KEY")
         api_secret = os.getenv("UPSTOX_API_SECRET")
         redirect_uri = os.getenv("UPSTOX_REDIRECT_URI", "http://localhost:8787")
         
-        if not api_key or not api_secret:
+        if not self.analytics_token and (not api_key or not api_secret):
             logger.warning("Upstox credentials missing from environment variables")
             
         self.credentials = UpstoxCredentials(
@@ -39,6 +40,8 @@ class AuthManager:
 
     async def ensure_valid_token(self, interactive_allowed: bool = True) -> Optional[str]:
         """Ensures a valid token exists, fetching or refreshing if necessary."""
+        if self.analytics_token:
+            return self.analytics_token
         token_meta = self.store.get_token_meta()
         
         if token_meta and token_meta.state == TokenState.VALID:
@@ -66,7 +69,27 @@ class AuthManager:
 
     def is_token_valid(self) -> bool:
         """Check if we have a valid token that is not expired."""
+        if self.analytics_token:
+            # The broker validates this opaque credential on the market-data endpoint.
+            return True
+        payload = self.store.get_token_payload()
         meta = self.store.get_token_meta()
+
+        # Check actual token payload expiration (JWT or meta)
+        if payload:
+            token_str = payload.get("access_token") if isinstance(payload, dict) else None
+            if token_str:
+                try:
+                    import base64
+                    jwt_payload = json.loads(base64.b64decode(token_str.split('.')[1] + '==').decode())
+                    jwt_exp = float(jwt_payload.get("exp", 0))
+                    if jwt_exp > (time.time() + 300):
+                        if not meta or meta.state != TokenState.VALID:
+                            self.store.update_meta_state(TokenState.VALID)
+                        return True
+                except Exception:
+                    pass
+
         if not meta or meta.state != TokenState.VALID:
             return False
             
@@ -79,6 +102,8 @@ class AuthManager:
 
     def get_access_token(self) -> Optional[str]:
         """Get the cleartext access token if valid."""
+        if self.analytics_token:
+            return self.analytics_token
         if not self.is_token_valid():
             return None
         payload = self.store.get_token_payload()
@@ -98,7 +123,8 @@ class AuthManager:
         if not token:
             return False
             
-        url = "https://api.upstox.com/v2/user/profile"
+        url = ("https://api.upstox.com/v3/feed/market-data-feed/authorize" if self.analytics_token
+               else "https://api.upstox.com/v2/user/profile")
         headers = {
             "Accept": "application/json",
             "Authorization": f"Bearer {token}"
@@ -109,7 +135,8 @@ class AuthManager:
                 response = await client.get(url, headers=headers)
                 if response.status_code == 401:
                     logger.warning("Token validation failed with 401 Unauthorized.")
-                    self.store.update_meta_state(TokenState.EXPIRED)
+                    if not self.analytics_token:
+                        self.store.update_meta_state(TokenState.EXPIRED)
                     return False
                 response.raise_for_status()
                 logger.info("Token validated successfully via REST API.")
@@ -159,6 +186,8 @@ class AuthManager:
 
     async def interactive_login(self):
         """Perform the interactive browser-based login flow."""
+        if self.analytics_token:
+            raise RuntimeError("Analytics Token mode uses a credential from Upstox Developer Apps")
         port = urllib.parse.urlparse(self.credentials.redirect_uri).port or 8787
         
         login_url = self.client.get_login_url()
@@ -200,6 +229,8 @@ class AuthManager:
 
     async def silent_refresh(self) -> bool:
         """Attempts to silently refresh the token."""
+        if self.analytics_token:
+            return False
         try:
             self.store.update_meta_state(TokenState.REFRESHING)
             token_payload = self.store.get_token_payload()

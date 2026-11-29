@@ -3,7 +3,7 @@ from datetime import datetime
 from collections import defaultdict
 
 # Config
-LEDGER_PATH = r"C:\Users\kpn_i\Downloads\PROJECTS\stock webpage - Copy\server\data\ledger.json"
+LEDGER_PATH = r"C:\Users\kpn_i\Downloads\PROJECTS\web\server\data\ledger.json"
 TARGET_DAYS = ["2026-06-29", "2026-06-30", "2026-07-01"]
 MAX_LOTS = 10
 DAILY_MAX_LOSS = -5000

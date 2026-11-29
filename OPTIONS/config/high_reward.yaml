@@ -1,0 +1,33 @@
+# High-reward model, PAPER forward test only (no broker orders are placed). Its own account.
+# Part 1, trend calls (strategies/trend_calls.py): while NIFTY is above its 100-day average, hold
+#   NIFTY calls ten strikes in the money on the first monthly expiry at least 30 days away.
+# Part 2, overnight call spread (strategies/overnight_up.py, settings under `overnight:` below),
+#   run on this model's account.
+enabled: true
+underlying: NIFTY
+capital: 500000                 # rupees
+ma_days: 100
+decision_time_ist: "15:20"
+decision_window_minutes: 8      # 15:20 to 15:27; the last minute closes at intrinsic value if a quote is missing
+itm_strikes: 10
+min_days_to_expiry: 30          # match the researched monthly-call holding period
+risk_per_position_pct: 15       # comparison in docs/TRADING_RESEARCH_CHANGES.md
+roll_after_sessions: 21
+month_stop_pct: 10              # applies to the calls and the overnight overlay
+max_lots: 15                    # adjusted from 10
+history_max_age_days: 5
+
+overnight:
+  enabled: true
+  underlying: NIFTY
+  min_day_gain_pct: 0.0
+  entry_time_ist: "15:24"
+  entry_window_minutes: 4
+  itm_strikes: 3
+  sell_strikes_out: 3
+  exit_time_ist: "09:20"
+  no_quote_wait_minutes: 10
+  lots: 1
+  max_lots: 3                   # adjusted from 1 to 3 lots
+  use_risk_limits: true
+  max_loss_per_trade_pct: 4.0   # adjusted from 2.5% to 4.0%

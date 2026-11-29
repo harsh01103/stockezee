@@ -1,0 +1,8 @@
+[Unit]
+Description=Apply NSE derivatives session hours to recorder and runner
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/stock-options.env
+ExecStart=/usr/bin/python3 /opt/stock-options/deploy/azure/market_workers.py

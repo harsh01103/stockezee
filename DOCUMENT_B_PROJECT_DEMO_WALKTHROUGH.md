@@ -47,7 +47,7 @@ This operational demonstration guides evaluators through the complete lifecycle 
 To begin live execution, the operator launches the high-throughput ingestion engine via the unified terminal batch script `START_OPTIONS_SYSTEM.bat`:
 
 ```powershell
-PS C:\Harsh\StockProject\HARSH\OPTIONS!!!!!> .\START_OPTIONS_SYSTEM.bat
+PS C:\Harsh\StockProject\HARSH\stockezee> .\START_OPTIONS_SYSTEM.bat
 ```
 
 *Console Terminal Output:*

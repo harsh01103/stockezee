@@ -59,7 +59,14 @@ def compute_chart_signals(df: pl.DataFrame) -> pl.DataFrame:
         )
         
         # 2. Extract chronological pure spot series (unique per minute)
-        df_spot = df.select(["underlying", "_minute", "spot", "volume"]).sort(["underlying", "_minute"]).unique(subset=["underlying", "_minute"], keep="last")
+        # The tie-break columns make "last in the minute" repeatable, and maintain_order keeps
+        # the series chronological: EMA, ADX and VWAP below all depend on row order.
+        tie_break = [c for c in ["real_timestamp", "timestamp", "expiry", "strike", "option_type"] if c in df.columns]
+        df_spot = (
+            df.select(["underlying", "_minute", "spot", "volume", *tie_break])
+            .sort(["underlying", "_minute", *tie_break])
+            .unique(subset=["underlying", "_minute"], keep="last", maintain_order=True)
+        )
         
         # 3. Calculate indicators on the pure time series
         spot_pk = ["underlying"]
@@ -133,7 +140,7 @@ def compute_chart_signals(df: pl.DataFrame) -> pl.DataFrame:
         df_spot_inds = df_spot.select(["underlying", "_minute", "ema_cross_pct", "spot_adx_14", "vwap", "vwap_deviation", "vwap_std", "ib_high", "ib_low"])
         
         # 4. Join back to main dataframe
-        df = df.join(df_spot_inds, on=["underlying", "_minute"], how="left")
+        df = df.join(df_spot_inds, on=["underlying", "_minute"], how="left", maintain_order="left")
     else:
         # Fallback to option-level EMA if spot is missing
         df = df.with_columns([

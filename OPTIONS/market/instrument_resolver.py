@@ -3,7 +3,7 @@ import gzip
 import json
 import time
 import httpx
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from loguru import logger
 from typing import Dict, Optional
@@ -17,6 +17,7 @@ class InstrumentResolver:
         self.lookup_table: Dict[str, str] = {}
         self.reverse_lookup_table: Dict[str, dict] = {}
         self.expiries_by_underlying: Dict[str, set] = {}
+        self.monthly_expiries = {}
         self.is_loaded = False
 
     async def ensure_loaded(self):
@@ -65,7 +66,9 @@ class InstrumentResolver:
                         continue
                         
                     # Convert ms to date string YYYY-MM-DD
-                    expiry_date = datetime.fromtimestamp(expiry_ms / 1000.0).strftime("%Y-%m-%d")
+                    expiry_date = datetime.fromtimestamp(expiry_ms / 1000.0, timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+                    if item.get("weekly") is False:
+                        self.monthly_expiries.setdefault(underlying, set()).add(expiry_date)
                     
                     key = f"{underlying}_{expiry_date}_{strike}_{opt_type}"
                     instrument_key = item.get("instrument_key", "")
@@ -86,6 +89,34 @@ class InstrumentResolver:
         except Exception as e:
             logger.error(f"Failed to parse instruments: {e}")
             raise
+
+    def subscription_keys(self, symbol, spot, day, each_side, min_monthly_days=30):
+        """Select listed contracts around the live index, including the overnight and trend-call maturities."""
+        today = day.isoformat()
+        expiries = sorted(e for e in self.expiries_by_underlying.get(symbol, ()) if e >= today)
+        if not expiries or spot <= 0:
+            return set()
+        selected = {expiries[0]}
+        if expiries[0] == today and len(expiries) > 1:
+            selected.add(expiries[1])
+        monthly = None
+        if symbol == "NIFTY":
+            earliest = (day + timedelta(days=min_monthly_days)).isoformat()
+            monthly = min((e for e in self.monthly_expiries.get(symbol, ()) if e >= earliest), default=None)
+            if monthly:
+                selected.add(monthly)
+        step = 50 if symbol == "NIFTY" else 100
+        atm = round(spot / step) * step
+        keys = set()
+        for expiry in selected:
+            kinds = ("CE",) if expiry == monthly and expiry != expiries[0] else ("CE", "PE")
+            for offset in range(-each_side, each_side + 1):
+                strike = float(atm + offset * step)
+                for kind in kinds:
+                    key = self.lookup_table.get(f"{symbol}_{expiry}_{strike}_{kind}")
+                    if key:
+                        keys.add(key)
+        return keys
 
     def resolve(self, underlying: str, nse_expiry: str, strike: float, opt_type: str) -> Optional[str]:
         """

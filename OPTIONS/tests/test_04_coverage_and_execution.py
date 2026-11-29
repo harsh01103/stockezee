@@ -11,9 +11,11 @@ Execute with: python tests/test_04_coverage_and_execution.py
 import os
 import sys
 import time
+# pyrefly: ignore[missing-import]
 import polars as pl
 import numpy as np
 import pytest
+# pyrefly: ignore[missing-import]
 from cryptography.fernet import Fernet
 
 # Ensure project modules are discoverable

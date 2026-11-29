@@ -12,4 +12,4 @@ def test_reconnect_logic():
     
     assert recorder.validator.reconnect_count == 1
     # Check that should_reconnect is True in WS client
-    assert recorder.ws_client.should_reconnect is True
+    assert recorder.provider.should_reconnect is True

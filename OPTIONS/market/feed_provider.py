@@ -1,3 +1,4 @@
+import os
 import abc
 import json
 import time
@@ -76,7 +77,9 @@ class UpstoxProvider(FeedProvider):
         async with httpx.AsyncClient() as client:
             resp = await client.get("https://api.upstox.com/v3/feed/market-data-feed/authorize", headers={"Authorization": f"Bearer {token}"})
             logger.info(f"authorize_http: {resp.status_code}")
-            uri = resp.json().get("data", {}).get("authorizedRedirectUri")
+            resp.raise_for_status()
+            data = resp.json().get("data", {})
+            uri = data.get("authorized_redirect_uri") or data.get("authorizedRedirectUri")
             logger.info(f"redirect_uri_received: {bool(uri)}")
             if not uri:
                 raise ValueError("Failed to obtain authorizedRedirectUri from Upstox")
@@ -166,7 +169,7 @@ class UpstoxProvider(FeedProvider):
             "guid": "sub_1",
             "method": "sub",
             "data": {
-                "mode": "full",
+                "mode": os.environ.get("UPSTOX_FEED_MODE", "full"),  # "full_d30" needs Upstox Plus
                 "instrumentKeys": instrument_keys
             }
         }

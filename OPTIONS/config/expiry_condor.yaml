@@ -1,0 +1,19 @@
+# Expiry-day iron condor, PAPER forward test only (no broker orders are placed).
+# Source: backtest/condor_risk.py, 13 Nov 2026. Evidence so far is 7 recorded expiry days;
+# see docs/MODEL_CARD.md. Trades are written to reports/expiry_condor_ledger.json.
+enabled: false                  # off from 14 Nov 2026: one lot never fits its 1% limit, so it only logged skips
+underlying: NIFTY
+entry_time_ist: "10:30"
+entry_window_minutes: 15        # if quotes are missing at 10:30, keep trying this long
+lots: 1                         # used only when the loss limits are off
+use_risk_limits: true           # size each trade and stop for the month by config/risk_limits.yaml
+max_loss_per_trade_pct: 3.5     # raised to 3.5% so 1 lot fits within risk limits
+stop_buffer_points: -25         # close everything once the index is 25 points beyond a short strike
+variants:
+  - name: wide                  # shorts 150 points out, wings 100 further
+    short_strikes_from_atm: 3
+    wing_width_strikes: 2
+  - name: wide_plus             # same shorts, wings 150 further: more credit kept
+    short_strikes_from_atm: 3
+    wing_width_strikes: 3
+# Shorts 100 points out were tested and dropped: avg Rs 74 over 8 days, stopped on 3 of them.

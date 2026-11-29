@@ -1,0 +1,26 @@
+[Unit]
+Description=Stock options %i
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stockoptions
+Group=stockoptions
+EnvironmentFile=/etc/stock-options.env
+EnvironmentFile=-/etc/stock-options-telegram.env
+Environment=TZ=Asia/Kolkata
+Environment=PYTHONUNBUFFERED=1
+Environment=NUMBA_CACHE_DIR=/opt/stock-options/OPTIONS/runtime/numba
+Environment=APP_MODE=SIMULATION
+Environment=API_BIND_HOST=127.0.0.1
+Environment=MARKET_WORKERS_MANAGED=1
+ExecStart=/bin/bash /opt/stock-options/deploy/azure/start.sh %i
+Restart=on-failure
+RestartSec=15
+KillSignal=SIGINT
+TimeoutStopSec=60
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,218 @@
+import { ex, formula, q, sec, tip, warn } from '../build';
+import { Table, type Part } from '../types';
+import { ArbitrageChecker, ConversionCalc } from '../widgets/Arbitrage';
+import { BinomialTree } from '../widgets/BinomialTree';
+import { FairValueCalc } from '../widgets/Misc';
+import { ExpirySettlement } from '../widgets/Practical';
+import { StrategyBuilder } from '../widgets/StrategyBuilder';
+
+export const PART7: Part = {
+  id: 'p7',
+  n: 7,
+  title: 'Arbitrage and synthetics',
+  level: 'Advanced',
+  blurb: 'Cost of carry, conversions and reversals, box spreads, parity checks on recorded chains, pin risk and early-exercise effects.',
+  lessons: [
+    {
+      id: 'arbitrage-basics',
+      title: 'Arbitrage and the cost of carry',
+      minutes: 9,
+      summary: 'Why futures trade above spot, what a fair basis is, and how the law of one price ties options, futures and shares together.',
+      terms: ['Arbitrage', 'Cost of carry', 'Basis', 'Fair value', 'Cash-and-carry'],
+      sections: [
+        sec('The law of one price',
+          `**Arbitrage** is buying something in one form and selling the same thing in another form at a higher price, locking in a profit with no market risk. Because traders hunt such gaps, prices of related instruments stay tied together: shares, futures, calls and puts on the same underlying cannot drift far apart.`,
+        ),
+        sec('Futures fair value',
+          `Owning NIFTY's shares for a month costs the interest on the money (or the interest you give up) and earns the dividends paid in the meantime. A futures contract avoids both, so its fair price is the spot price **plus** net carry:`,
+          formula('Fair futures = Spot × e^((r − dividend yield) × T)'),
+          <FairValueCalc />,
+          ex('Arbitrage funds', `Indian "arbitrage" mutual funds buy shares in the cash market and sell the same stocks' futures when futures trade above fair value, then hold to expiry. The profit is roughly the carry, similar to a short-term deposit rate. It is a real trade, but the margins are thin and need scale and low costs.`),
+        ),
+        sec('Where the edge disappears',
+          <Table head={['Friction', 'Why it matters']} rows={[
+            ['Transaction costs and STT', 'Each leg costs money; small gaps are eaten'],
+            ['Bid-ask spread', 'You buy at the ask and sell at the bid, not at the last price'],
+            ['Short-selling limits', 'Retail traders cannot easily short shares overnight in India'],
+            ['Capital and margin', 'Cash tied up in a low-return trade'],
+            ['Execution risk', 'Prices move between your legs'],
+          ]} />,
+          warn('If a screen shows a "risk-free" profit of a few points, assume it disappears after costs until you have proven otherwise with real bid and ask prices.'),
+        ),
+      ],
+      mistakes: [
+        'Calculating arbitrage profit from last traded prices rather than executable bid and ask.',
+        'Forgetting dividends when computing the fair value of stock or index futures.',
+        'Assuming a basis that looks rich today must converge before expiry; it only has to converge at expiry.',
+      ],
+      takeaways: ['Arbitrage ties the prices of related instruments together.', 'Fair futures = spot × e^((r − q)T); the difference from spot is the basis.', 'Costs, spreads and short-selling limits leave little arbitrage for retail traders.'],
+      quiz: [
+        q('Spot 24,000, r 6.5%, dividend yield 1.2%, 30 days. Fair futures is about…', ['24,000', '24,105', '24,156', '23,895'], 1, '24,000 × e^(0.053 × 30/365) ≈ 24,105.'),
+        q('Futures trading well above fair value invites…', ['Selling the shares', 'Buying shares and selling futures (cash-and-carry)', 'Buying futures', 'Nothing'], 1, 'Buy the cheap leg, sell the rich one.'),
+        q('Why do dividends lower the fair futures price?', ['Futures holders do not receive them', 'Exchanges deduct them', 'They raise interest rates', 'They do not'], 0, 'Owning the shares earns dividends; futures do not.'),
+        q('The biggest reason small arbitrage gaps persist for retail traders is…', ['Regulation forbids arbitrage', 'Costs, spreads and the difficulty of shorting shares', 'Lack of data', 'Taxes are zero'], 1, 'Frictions make tiny gaps unprofitable.'),
+      ],
+    },
+    {
+      id: 'conversions-reversals',
+      title: 'Conversions and reversals',
+      minutes: 9,
+      summary: 'Locking in a fixed result with an option pair and the underlying: how desks police put-call parity.',
+      terms: ['Conversion', 'Reversal', 'Put-call parity', 'Synthetic short', 'Carry'],
+      sections: [
+        sec('Conversion',
+          `A **conversion** buys the underlying, buys a put and sells a call at the same strike and expiry. The option pair is a synthetic short, which offsets the long underlying exactly. Whatever happens, at expiry you end up selling at the strike. The trade earns a profit only if the call is rich relative to the put.`,
+          formula('Conversion profit ≈ Strike − (Underlying + Put − Call) − Carry − Costs'),
+          <StrategyBuilder compact presets={['conversion', 'synthetic-short']} initial="conversion" />,
+        ),
+        sec('Reversal',
+          `A **reversal** (reverse conversion) is the mirror: short the underlying, sell the put and buy the call. It earns if puts are rich relative to calls. With index options, desks use **futures** as the underlying leg, which avoids short-selling shares.`,
+          <ConversionCalc />,
+          ex('Checking a recorded pair', `At 11:19 on 23 Jun 2026: 24,100 CE ₹157.10, 24,100 PE ₹119.40, NIFTY about 24,107, 7.2 days left. Using futures at the fair price of about 24,138, a conversion would lock in 24,100 − 24,138 + 157.10 − 119.40 ≈ **−0.3 points** before costs: no edge, as expected in a liquid market.`),
+          tip('Try the calculator with the recorded prices above and costs of ₹1.5 per unit: the result becomes clearly negative.'),
+        ),
+      ],
+      mistakes: [
+        'Leaving one leg unfilled and calling the rest a "conversion": an incomplete conversion is a directional bet.',
+        'Ignoring carry: over a month at 6.5%, carry on NIFTY is over 100 points.',
+        'Forgetting pin risk on physically settled stocks at expiry (next lessons).',
+      ],
+      takeaways: ['Conversion = long underlying + long put + short call; it locks in the strike.', 'Reversal is the mirror; on indices, desks use futures.', 'These trades keep put-call parity in line; gaps rarely survive costs.'],
+      quiz: [
+        q('A conversion profits when…', ['Puts are rich', 'Calls are rich relative to puts', 'NIFTY rises', 'IV falls'], 1, 'You sell the call and buy the put.'),
+        q('A conversion\'s value at expiry is…', ['Unknown', 'Fixed at the strike', 'Zero', 'Equal to the premium'], 1, 'Whatever the index does, you sell at the strike.'),
+        q('For index reversals desks usually use…', ['Short shares of all 50 stocks', 'Short futures', 'Long futures', 'Bank loans'], 1, 'Futures avoid shorting shares.'),
+        q('If only the call and put fill but not the futures, you hold…', ['A conversion', 'A synthetic short futures (directional risk)', 'A box', 'Nothing'], 1, 'Short call + long put = synthetic short.'),
+      ],
+    },
+    {
+      id: 'box-spreads',
+      title: 'Box spreads',
+      minutes: 8,
+      summary: 'A bull call spread plus a bear put spread on the same strikes: a fixed payoff that behaves like a loan.',
+      terms: ['Box spread', 'Implied rate', 'Bull call spread', 'Bear put spread'],
+      sections: [
+        sec('A guaranteed payoff',
+          `A **long box** buys a bull call spread and a bear put spread on the same two strikes. At expiry it is always worth exactly the strike width, whatever the index does. So its fair price today is the width discounted at the risk-free rate. Buying a box is like lending money; selling one is like borrowing.`,
+          formula('Fair box price = (K₂ − K₁) × e^(−rT)'),
+          <StrategyBuilder compact presets={['box']} initial="box" />,
+          tip('In the builder, move NIFTY anywhere: the expiry line stays flat. That flat line is the whole point of a box.'),
+        ),
+        sec('Reading boxes on real chains',
+          `Because the payoff is known, a box's price tells you the **interest rate** the options market implies. A box trading well below fair value is a cheap loan to buy; well above, an expensive one to sell. With four legs, the bid-ask spreads usually exceed any gap.`,
+          ex('A 200-point NIFTY box (illustrative)', `The 23,900/24,100 box with 7 days left should cost about 200 × e^(−0.065 × 7/365) ≈ **₹199.75**. If the four legs could be bought for ₹199.00 at the ask prices, the edge is ₹0.75 per unit, ₹48.75 per lot, before charges on four legs that easily exceed that.`),
+          warn('Box spreads on cash-settled European options carry no early-assignment risk, which is what made them dangerous on some American-style markets. Costs remain the main obstacle.'),
+        ),
+      ],
+      mistakes: [
+        'Believing a box is free money because its payoff is certain.',
+        'Pricing the box at last traded prices instead of executable quotes on all four legs.',
+        'Forgetting that the box ties up margin and capital until expiry.',
+      ],
+      takeaways: ['Box = bull call spread + bear put spread; pays the strike width at expiry.', 'Fair price = width × e^(−rT); its price implies an interest rate.', 'Four bid-ask spreads usually wipe out any edge.'],
+      quiz: [
+        q('A 24,000/24,200 long box is worth at expiry…', ['Depends on NIFTY', '200 points', '400 points', 'Zero'], 1, 'Always the strike width.'),
+        q('Buying a box is economically like…', ['Buying futures', 'Lending money at the implied rate', 'Selling volatility', 'Buying insurance'], 1, 'Pay today, receive a fixed amount later.'),
+        q('A box\'s fair price with r = 6.5% and T = 7 days for a 200-point width is about…', ['₹200.25', '₹199.75', '₹187', '₹213'], 1, '200 × e^(−0.065 × 7/365) ≈ 199.75.'),
+        q('Why rarely is a box arbitrage worth doing for retail traders?', ['It is illegal', 'Four legs of spreads and charges exceed the small edge', 'It has unlimited risk', 'It needs physical delivery'], 1, 'Costs dominate.'),
+      ],
+    },
+    {
+      id: 'parity-checker',
+      title: 'Checking parity on recorded chains',
+      minutes: 10,
+      summary: 'Scan a real NIFTY chain for put-call parity gaps and boxes, then see how the "edge" vanishes at executable prices.',
+      terms: ['Put-call parity', 'Implied forward', 'Stale price', 'Bid-ask spread'],
+      demo: { at: 0, label: 'Open the 11:19 chain used in this lesson' },
+      sections: [
+        sec('The implied forward',
+          `For each strike, parity gives the **forward price** the options imply: F = K + (C − P) × e^(rT). In a clean market every strike implies almost the same forward. A strike whose forward stands out has a call that is rich or cheap relative to its put. This check does not need the spot price at all, which matters on our bundled day, where the index was itself rebuilt from option prices.`,
+          formula('Implied forward F = K + (C − P) · e^(rT)'),
+        ),
+        sec('The checker',
+          <ArbitrageChecker />,
+          ex('What you will see', `On the bundled 23 Jun 2026 chain, deep in-the-money strikes such as **23,150** and **23,300** show the same last prices all afternoon (₹979 call, ₹4.30 put at 23,150). They simply did not trade, so their "implied forwards" are hundreds of points out of line. That is not arbitrage, it is **stale data**. Near the money, where trading is constant, the deviations shrink to a point or two, inside costs.`),
+          `On days recorded with the order book, switch to **executable bid/ask**: buying at the ask and selling at the bid, almost every apparent box edge turns negative. That is the honest result professionals expect.`,
+        ),
+      ],
+      mistakes: [
+        'Acting on a parity gap computed from last prices of illiquid strikes.',
+        'Ignoring that the four legs of a box must all fill at once; a partial fill is a directional position.',
+        'Forgetting that the implied rate from boxes can legitimately differ from the bank rate because of margin and funding costs.',
+      ],
+      takeaways: ['Each strike\'s call and put imply a forward; outliers flag rich or cheap pairs.', 'Stale prices create fake arbitrage; always check executable quotes.', 'At real bid/ask prices, liquid NIFTY chains rarely show any edge after costs.'],
+      quiz: [
+        q('Why do some recorded strikes show huge parity "gaps"?', ['Real arbitrage', 'Their last prices are stale because they did not trade', 'Expiry was that day', 'Lot size changed'], 1, 'Illiquid strikes keep old last prices.'),
+        q('The implied forward for a strike is…', ['Strike + (Call − Put) × e^(rT)', 'Strike − Call', 'Call + Put', 'Spot × 2'], 0, 'From put-call parity.'),
+        q('Switching from last prices to bid/ask usually…', ['Creates more edges', 'Removes most apparent edges', 'Has no effect', 'Doubles the forward'], 1, 'You pay the spread on every leg.'),
+        q('A strike\'s forward is much higher than the others. Its call is…', ['Cheap relative to its put', 'Rich relative to its put', 'Exactly fair', 'Untradeable'], 1, 'A high C − P pushes the implied forward up.'),
+      ],
+    },
+    {
+      id: 'pin-risk',
+      title: 'Pin risk and expiry uncertainty',
+      minutes: 8,
+      summary: 'When the underlying settles right at your strike, you do not know which positions will be exercised. Why that matters more for stock options than for NIFTY.',
+      terms: ['Pin risk', 'Final settlement price', 'Physical settlement', 'STT'],
+      sections: [
+        sec('What pin risk is',
+          `**Pin risk** appears when the underlying finishes at or very near a strike where you are short options. You cannot be sure whether those options will finish in or out of the money, so you do not know your position after expiry.
+
+- **Index options (cash-settled):** the uncertainty is only about how much cash changes hands. A NIFTY short straddle pinned at the strike is simply settled at the final settlement price.
+- **Stock options (physically settled):** a short call that finishes just in the money becomes a delivery obligation of a full lot of shares, possibly hundreds of thousands of rupees, which you may not have planned for.`,
+          <ExpirySettlement />,
+        ),
+        sec('How traders handle it',
+          ex('A stock conversion pinned at the strike', `A trader holds a conversion on a stock: long 500 shares, long the ₹1,500 put, short the ₹1,500 call. The stock closes at **₹1,500.40** on expiry. The call is in the money by ₹0.40 and will be exercised: the shares are delivered. If the stock had closed at ₹1,499.80, the put would be exercised instead. Either way the shares go, but a few paise either side decides which leg, and the STT and charges differ. Many traders close conversions before the final hour instead of guessing.`),
+          `Rules of thumb: close or roll short options that are within about one expected move of the strike on expiry day; for stock options, make sure you have the cash or shares for every possible outcome, or exit before your broker's cut-off.`,
+          warn('Brokers in India often square off physically settled positions on their own before expiry if you lack funds. Their price may be poor.'),
+        ),
+      ],
+      mistakes: [
+        'Holding short stock options at the strike into the final minutes and hoping they expire.',
+        'Assuming cash-settled NIFTY options carry the same delivery risk as stock options.',
+        'Forgetting that the final settlement price can differ from the last traded price you watched.',
+      ],
+      takeaways: ['Pin risk: uncertainty about exercise when the price settles near your strike.', 'For NIFTY it is a cash uncertainty; for stocks it can be a delivery obligation.', 'Close or adjust positions near the strike before expiry day ends.'],
+      quiz: [
+        q('Pin risk matters most for…', ['Long-dated index options', 'Physically settled stock options near the strike at expiry', 'Futures', 'Bonds'], 1, 'Delivery obligations can appear unexpectedly.'),
+        q('NIFTY options pinned at the strike settle…', ['By delivery of shares', 'In cash at the final settlement price', 'They roll automatically', 'They are cancelled'], 1, 'Index options are cash-settled.'),
+        q('A safe habit on stock option expiry day is…', ['Hold everything to the close', 'Close or adjust shorts near the strike before the cut-off', 'Add more shorts', 'Ignore STT'], 1, 'Remove the uncertainty before it decides for you.'),
+        q('The final settlement price of NIFTY on expiry is…', ['The day\'s high', 'The official closing value', 'The 9:15 price', 'Chosen by the broker'], 1, 'Exchanges settle on the official close.'),
+      ],
+    },
+    {
+      id: 'early-exercise-arbitrage',
+      title: 'Dividends, early exercise and arbitrage',
+      minutes: 8,
+      summary: 'How dividends and early exercise shape conversions and reversals in American markets, and what the European style changes on NSE.',
+      terms: ['Dividend', 'Early exercise', 'Ex-dividend date', 'Corporate action'],
+      sections: [
+        sec('Why it matters for arbitrage',
+          `Conversions and reversals assume the legs stay together until expiry. In American-style markets that is not guaranteed: a short call can be exercised early before a dividend, or a short deep ITM put early when rates are high. The arbitrageur then holds a leftover position and loses the expected profit.
+
+On NSE all options are European, so this specific risk disappears. What remains is the **dividend itself**: the expected dividend before expiry lowers fair futures and call prices and raises put prices, and it must be in your parity calculation.`,
+          formula('C − P = S − PV(dividends) − K·e^(−rT)', 'parity with known cash dividends'),
+        ),
+        sec('Dividends and corporate actions on NSE',
+          `- **Ordinary dividends** are not adjusted for: the expected payout is simply priced into options and futures.
+- **Extraordinary dividends** (large relative to the share price, as defined by the exchange) and corporate actions such as bonus issues, splits and rights lead NSE to **adjust** strikes and lot sizes so that positions keep their value. Check the exchange circular before trading across such an event.`,
+          ex('Parity with a dividend', `A stock at **₹1,000** pays **₹15** before a 30-day expiry, rate 6.5%. For the ₹1,000 strike, parity says C − P ≈ 1,000 − 15 − 1,000 × e^(−0.065 × 30/365) ≈ **−₹9.7**: the put should be worth about ₹9.7 more than the call. Ignore the dividend and you would expect the call to be ₹5.3 dearer, and see a fake arbitrage.`),
+          <BinomialTree />,
+        ),
+      ],
+      mistakes: [
+        'Leaving dividends out of parity checks on stock options.',
+        'Applying US advice about early assignment to NSE positions.',
+        'Not reading the exchange circular before an extraordinary dividend or bonus adjusts your contract.',
+      ],
+      takeaways: ['Early exercise can break up American conversions; European NSE options avoid that.', 'Expected dividends must enter parity and futures fair value.', 'Extraordinary dividends and corporate actions lead to strike and lot adjustments.'],
+      quiz: [
+        q('Ignoring an expected dividend in a parity check makes calls look…', ['Fairly priced', 'Too cheap (fake reversal edge)', 'Too expensive', 'Untradeable'], 1, 'The dividend lowers fair call prices; ignoring it makes them look cheap.'),
+        q('Can an NSE conversion be broken up by early assignment?', ['Yes, before dividends', 'No: NSE options are European', 'Only on Fridays', 'Only for index options'], 1, 'European options are exercised only at expiry.'),
+        q('After a bonus issue NSE typically…', ['Cancels all options', 'Adjusts strikes and lot sizes', 'Pays cash to buyers', 'Does nothing'], 1, 'Adjustments keep positions economically equivalent.'),
+        q('An expected dividend makes puts…', ['Cheaper', 'More expensive', 'Worthless', 'Unaffected'], 1, 'The share price is expected to fall by the dividend.'),
+      ],
+    },
+  ],
+};

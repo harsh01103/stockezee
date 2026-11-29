@@ -6,6 +6,31 @@ from typing import List, Dict, Any, Tuple
 
 from market.nse_client import NSEClient
 
+import os as _os
+
+# Strikes followed either side of the money. 12 covers calls 10 strikes in the money (was 7 until 13 Nov 2026).
+STRIKES_EACH_SIDE = int(_os.environ.get("STRIKES_EACH_SIDE", "12"))
+
+def _days_until(expiry_text):
+    """Calendar days from today to an NSE expiry string, or None if it cannot be read."""
+    for fmt in ("%d-%m-%Y", "%d-%b-%Y"):
+        try:
+            return (datetime.strptime(str(expiry_text), fmt).date() - datetime.now().date()).days
+        except ValueError:
+            continue
+    return None
+
+
+def _is_today(expiry_text):
+    """True when an NSE expiry string ('26-Jun-2024' or '26-06-2024') is today's date."""
+    for fmt in ("%d-%m-%Y", "%d-%b-%Y"):
+        try:
+            return datetime.strptime(str(expiry_text), fmt).date() == datetime.now().date()
+        except ValueError:
+            continue
+    return False
+
+
 class StrikeSelector:
     def __init__(self, nse_client: NSEClient):
         self.nse_client = nse_client
@@ -58,12 +83,21 @@ class StrikeSelector:
         except ValueError:
             return self.universe[symbol]
             
-        # ATM +/- 7 strikes
-        start_idx = max(0, atm_index - 7)
-        end_idx = min(len(strikes), atm_index + 8)
+        # ATM +/- STRIKES_EACH_SIDE strikes
+        start_idx = max(0, atm_index - STRIKES_EACH_SIDE)
+        end_idx = min(len(strikes), atm_index + STRIKES_EACH_SIDE + 1)
         selected_strikes = set(strikes[start_idx:end_idx])
         
         selected_data = [d for d in options_data if d["strikePrice"] in selected_strikes]
+        # The high-reward model holds calls on the first expiry at least 30 days away: follow it too.
+        far = next((e for e in expiry_dates[1:] if _days_until(e) is not None and _days_until(e) >= 30), None)
+        if far:
+            selected_data += [d for d in records["data"] if d.get("expiryDate") == far and d["strikePrice"] in selected_strikes]
+        # On expiry day the current contracts die at the close. Follow the next expiry as well, so
+        # a position opened that afternoon can still be priced the next morning.
+        if len(expiry_dates) > 1 and _is_today(current_expiry):
+            nxt = expiry_dates[1]
+            selected_data += [d for d in records["data"] if d.get("expiryDate") == nxt and d["strikePrice"] in selected_strikes]
         return selected_data
 
     def generate_fallback_universe(self, symbol: str, spot: float = None) -> List[Dict[str, Any]]:
@@ -84,7 +118,7 @@ class StrikeSelector:
         next_thursday = today + timedelta(days=days_ahead)
         expiry_str = next_thursday.strftime("%d-%b-%Y")
         
-        strikes = [atm_strike + (i * step) for i in range(-7, 8)]
+        strikes = [atm_strike + (i * step) for i in range(-STRIKES_EACH_SIDE, STRIKES_EACH_SIDE + 1)]
         
         fallback_data = []
         for strike in strikes:

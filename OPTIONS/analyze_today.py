@@ -1,6 +1,6 @@
 import json
 
-ledger_path = r'C:\Users\kpn_i\Downloads\PROJECTS\stock webpage - Copy\server\data\ledger.json'
+ledger_path = r'C:\Users\kpn_i\Downloads\PROJECTS\web\server\data\ledger.json'
 with open(ledger_path, 'r', encoding='utf-8') as f:
     data = json.load(f)
 

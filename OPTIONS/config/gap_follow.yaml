@@ -1,0 +1,15 @@
+# Opening-gap follow, PAPER forward test only (no broker orders are placed).
+# Source: backtest/lab.py, 13 Nov 2026. Evidence so far is about 14 recorded trades;
+# see docs/MODEL_CARD.md. Trades are written to reports/gap_follow_ledger.json.
+enabled: false                  # off from 14 Nov 2026: one lot never fits its 1% limit, so it only logged skips
+underlying: NIFTY
+min_gap_pct: 0.2                # open at least this far from the previous close
+entry_time_ist: "09:20"
+entry_window_minutes: 5         # if quotes are missing at 09:20, keep trying this long
+itm_strikes: 2                  # buy the option two strikes in the money
+stop_pct: 25                    # exit when the option's mid price is down this much
+target_pct: 25                  # exit when it is up this much
+exit_time_ist: "15:15"
+lots: 1                         # used only when the loss limits are off
+use_risk_limits: true           # size each trade and stop for the month by config/risk_limits.yaml
+max_loss_per_trade_pct: 3.5     # raised to 3.5% so 1 lot fits within risk limits

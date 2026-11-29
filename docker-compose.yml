@@ -1,31 +1,91 @@
-version: '3.8'
+# One command starts the whole demo stack:
+#
+#     docker compose up --build        ->  http://localhost:8080   (Demo Lab needs no keys)
+#
+# Add the live Python quant engine (needs Upstox credentials in .env):
+#
+#     docker compose --profile engine up --build
+#
+name: stockezee
 
 services:
-  quant-telemetry-engine:
+  web:
+    build:
+      context: ./web/app
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+    networks: [stockezee-network]
+
+  api:
+    build:
+      context: ./web/server
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379
+      RESEARCH_PDF_URL: http://research-pdf:8000
+      OPTIONS_DIR: /opt/stockezee/OPTIONS
+    ports:
+      - "${API_PORT:-4000}:4000"      # Upstox OAuth callback lands here
+    volumes:
+      - ./OPTIONS:/opt/stockezee/OPTIONS:ro
+      - api-data:/app/data
+    depends_on:
+      research-pdf:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [stockezee-network]
+
+  research-pdf:
+    build: ./web/python_service
+    restart: unless-stopped
+    networks: [stockezee-network]
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    networks: [stockezee-network]
+
+  # Live quant engine: opt-in, because it needs broker credentials and market hours.
+  engine:
+    profiles: ["engine"]
     build:
       context: .
       dockerfile: Dockerfile
       target: production
-    container_name: stockezee_quant_engine
-    restart: always
+    env_file:
+      - path: .env
+        required: false
     environment:
-      - APP_ENV=production
-      - PYTHONUNBUFFERED=1
-      - LOG_LEVEL=INFO
+      APP_ENV: production
+      PYTHONUNBUFFERED: "1"
+      LOG_LEVEL: INFO
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs
-    networks:
-      - stockezee-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: on-failure
+    networks: [stockezee-network]
 
-  redis-cache:
-    image: redis:7-alpine
-    container_name: stockezee_redis_cache
-    restart: always
-    ports:
-      - "6379:6379"
-    networks:
-      - stockezee-network
+volumes:
+  redis-data:
+  api-data:
 
 networks:
   stockezee-network:

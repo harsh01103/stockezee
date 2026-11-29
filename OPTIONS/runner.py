@@ -9,6 +9,7 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 # pyrefly: ignore [missing-import]
 from numba import njit
+from core import clock
 
 from features.builder import process_features
 from research.oi_flow import compute_oi_flow
@@ -47,11 +48,59 @@ log = logging.getLogger("runner")
 logging.getLogger("universe").setLevel(logging.WARNING)
 
 # Config
-DATE_STR = date.today().strftime("%Y-%m-%d")
+DATE_STR = clock.now().strftime("%Y-%m-%d")
 RAW_DIR = Path(f"data/raw/{DATE_STR}")
 OUTPUT_CSV = Path("reports/live_trade_ideas.csv")
 ARCHIVE_CSV = Path("reports/live_trade_archive.csv")
-PUBLISH_THRESHOLD = 0.70
+PUBLISH_THRESHOLD = 0.65
+
+# ── Tunable strategy settings (defaults = previous hard-coded values) ──
+# Overridden by config/strategy.yaml when present. Functions read these module globals at
+# call time, so the backtester can also set them per run.
+NIFTY_MIN_CONF = 0.66          # NIFTY trades conviction threshold
+COUNTER_TREND_MIN_CONF = 0.70  # trades against the spot direction
+LATE_SESSION_MIN_CONF = 0.70   # momentum from 14:45
+EARLY_SESSION_MIN_CONF = 0.68  # momentum from 09:35 to 10:00
+MR_MIN_CONF = 0.58             # mean-reversion floor inside is_executable
+ENTRY_START_MINUTE = 35        # allow entries from 09:35
+TRADE_COOLDOWN_MINUTES = 2
+MAX_TRADES_PER_WINDOW = 4
+MAX_POSITION_LOTS = 10
+ATR_STOP_MULT = {"TRENDING": 3.5, "CHOPPY": 2.5, "PANIC": 4.0}
+CHOPPY_STALE_EXIT_SEC = 180
+MOMENTUM_MAX_HOLD_SEC = 90 * 60
+STALE_TRADE_EXIT_SEC = 300
+SIGNAL_DECAY_TICKS = 2
+ENABLED_STRATEGIES = {"momentum", "mean_reversion", "power_hour"}
+ENABLED_UNDERLYINGS = {"NIFTY", "BANKNIFTY"}
+
+
+def strategy_family(engine):
+    engine = str(engine or "")
+    if engine.startswith("Mean Reversion"):
+        return "mean_reversion"
+    if "POWER_HOUR" in engine:
+        return "power_hour"
+    if "CLOSING_AUCTION" in engine:
+        return "closing_auction"
+    return "momentum"
+
+
+def _apply_strategy_config(path=Path(__file__).resolve().parent / "config" / "strategy.yaml"):
+    """Load config/strategy.yaml over the defaults above. Unknown keys are rejected."""
+    if not path.exists():
+        return {}
+    import yaml
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    g = globals()
+    for key, value in data.items():
+        name = key.upper()
+        if name not in g:
+            raise KeyError(f"Unknown setting in strategy.yaml: {key}")
+        if isinstance(g[name], set):
+            value = set(value)
+        g[name] = value
+    return data
 POLL_INTERVAL_SEC = 3
 
 # ── Execution cost filters ────────────────────────────────────
@@ -61,17 +110,17 @@ MIN_VOLUME = 5000         # lots — reject illiquid contracts
 LOT_SIZE = {"NIFTY": 65, "BANKNIFTY": 30}
 ROUND_TRIP_COST = 50      # Rs. approx brokerage+STT+GST per lot
 MAX_CONFIDENCE = 0.99     # Structural math allows up to 0.95; no longer penalized for being "too good"
-PE_MIN_CONFIDENCE = 0.75  # Asymmetric penalty for puts
-MAX_BUDGET = 45_000       # Rs. — max capital per trade (scaled for ~3 lots on 1L account)
-MAX_BANKNIFTY_PREMIUM = 1600 # Allow Deep ITM options and 30-DTE Monthly ATMs
+PE_MIN_CONFIDENCE = 0.68  # Penalty for puts
+MAX_BUDGET = 75_000       # Rs. — max capital per trade (scaled for ~3 lots on 1L account)
+MAX_BANKNIFTY_PREMIUM = 2000 # Allow Deep ITM options and 30-DTE Monthly ATMs
 ROLLING_CONTEXT_MINUTES = 15  # 15 mins is sufficient for all short-term momentum rolling features
 
 # ── MASTER FIX: Hard Scalping Logic ───────────────────────────
 # Scaled for 1L Principal (~45% Annual Target ROI)
-SCALP_TARGET_RS = 1800   # Hard Take-Profit per trade (Rs. 1800) -> 1.2x R/R Profile
-SCALP_STOP_RS = 1500     # Hard Stop-Loss per trade (Rs. 1500) -> 1.5% max risk per trade
-DAILY_MAX_LOSS = -2500   # Daily circuit breaker (2.5% max drawdown per day)
-MAX_MOMENTUM_PREMIUM = {"NIFTY": 600, "BANKNIFTY": 1600}  # Allow ATM options — OTM loses money
+SCALP_TARGET_RS = 4200   # Hard Take-Profit per trade (Rs. 4200) -> 1.2x R/R Profile
+SCALP_STOP_RS = 3500     # Hard Stop-Loss per trade (Rs. 3500) -> provides ATR headroom for 1+ lot
+DAILY_MAX_LOSS = -8000   # Daily circuit breaker (8% max drawdown per day)
+MAX_MOMENTUM_PREMIUM = {"NIFTY": 600, "BANKNIFTY": 2000}  # Allow ATM options — OTM loses money
 
 # ── Telemetry ─────────────────────────────────────────────────
 TELEMETRY_VERSION = "2.2"
@@ -87,8 +136,8 @@ SCORE_WEIGHTS = {
 }
 
 # ── Telegram Alerts ───────────────────────────────────────────
-TELEGRAM_BOT_TOKEN = "8801890087:AAEEICbN0GvLSj4ZTnUPSESNcIusPvXJYPs"
-TELEGRAM_CHAT_ID = "5661148030"
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 
 # State
 seen_files = set()
@@ -117,6 +166,8 @@ RCG_CAUTION_THRESHOLD = -1500    # RCG: daily PnL threshold for caution mode
 RCG_DEFENSIVE_THRESHOLD = -3000  # RCG: daily PnL threshold for defensive mode
 RCG_CAUTION_MIN_CONF = 0.60      # RCG: min confidence in caution mode
 RCG_DEFENSIVE_MIN_CONF = 0.65    # RCG: min confidence in defensive mode
+
+STRATEGY_CONFIG = _apply_strategy_config()
 
 # ── Regime Hysteresis State ─────────────
 current_regimes = {}
@@ -163,7 +214,7 @@ def export_telemetry(df_res):
             active_strats.append("Mean Reversion")
         active_strats.append("CAS")
         
-        tele = {"timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "active_engines": ", ".join(active_strats)}
+        tele = {"timestamp": clock.now().strftime("%Y-%m-%d %H:%M:%S"), "active_engines": ", ".join(active_strats)}
         for u in df_res["underlying"].unique():
             df_u = df_res.filter(pl.col("underlying") == u)
             if df_u.is_empty(): continue
@@ -287,7 +338,7 @@ def run_pipeline(df_raw, date_str=None, dry_run=False):
     
     # Features
     target_date = date_str or DATE_STR
-    res = process_features(df_raw, target_date, dry_run=dry_run)
+    res = process_features(df_raw, target_date, dry_run=True)  # rolling windows must not overwrite full-session research files
     df_feat = res["df_features"]
     
     if df_feat.is_empty():
@@ -328,7 +379,7 @@ def run_pipeline(df_raw, date_str=None, dry_run=False):
     if df_res.is_empty():
         return pl.DataFrame(), 0, "NONE"
         
-    underlyings = df_res["underlying"].unique().to_list()
+    underlyings = df_res["underlying"].unique().sort().to_list()
     
     global current_regimes
     global latest_spot_directions
@@ -417,7 +468,8 @@ def run_pipeline(df_raw, date_str=None, dry_run=False):
         is_choppy_price_action = False
         if not df_recent.is_empty() and "spot" in df_recent.columns and "vwap" in df_recent.columns:
             sort_col = "real_timestamp" if "real_timestamp" in df_recent.columns else "timestamp"
-            df_unique = df_recent.sort(sort_col).unique(subset=["timestamp"], keep="last")
+            # VWAP crosses are counted along this list, so it must stay chronological.
+            df_unique = df_recent.sort(sort_col).unique(subset=["timestamp"], keep="last", maintain_order=True)
             spots = df_unique["spot"].to_list()
             vwaps = df_unique["vwap"].to_list()
             
@@ -501,9 +553,9 @@ def run_pipeline(df_raw, date_str=None, dry_run=False):
         
         # ── STRATEGY C & D: CLOSING AUCTION (3:15-3:35 PM) & EXPIRY POWER HOUR (2:45-3:35 PM) ──
         if latest_ts > 0:
-            now_time = datetime.fromtimestamp(latest_ts / 1000.0)
+            now_time = datetime.fromtimestamp(latest_ts / 1000.0, clock.IST)
         else:
-            now_time = datetime.now()
+            now_time = clock.now()
             
         force_cas = False
         if Path("config/force_cas.flag").exists():
@@ -622,7 +674,7 @@ def run_momentum_engine(df_res, t0, date_str=None, dry_run=False, macro_oi_net=0
     if "real_timestamp" in df_latest.columns:
         if date_str is None and not dry_run:
             # LIVE TRADING: Use actual wall-clock time to detect global feed lag
-            current_time_ms = time.time() * 1000
+            current_time_ms = clock.now_s() * 1000
         else:
             # BACKTESTING: Use the max timestamp in the chunk
             current_time_ms = df_res["real_timestamp"].max() 
@@ -721,8 +773,8 @@ def run_momentum_engine(df_res, t0, date_str=None, dry_run=False, macro_oi_net=0
 
     # ── EURO OPEN TEMPORAL TRAP (1:50 PM - 1:55 PM) ──
     # If structural trend (VWAP) perfectly aligns with institutional flow, aggressively force the breakout!
-    now_hour = datetime.now().hour
-    now_minute = datetime.now().minute
+    now_hour = clock.now().hour
+    now_minute = clock.now().minute
     if now_hour == 13 and 50 <= now_minute <= 55:
         if "vwap_deviation" in df_latest.columns and "s_oi_flow" in df_latest.columns:
             df_latest = df_latest.with_columns(
@@ -743,8 +795,8 @@ def run_momentum_engine(df_res, t0, date_str=None, dry_run=False, macro_oi_net=0
                 .alias("s_momentum")
             )
     # Time-of-Day modifier
-    now_hour = datetime.now().hour
-    now_minute = datetime.now().minute
+    now_hour = clock.now().hour
+    now_minute = clock.now().minute
     
     # Penalize early morning chop
     if now_hour < 10 or (now_hour == 10 and now_minute < 15):
@@ -854,14 +906,20 @@ def run_momentum_engine(df_res, t0, date_str=None, dry_run=False, macro_oi_net=0
         df_latest = df_latest.filter(pl.col("strike") > 0)
         
     # ── MACRO TREND ALIGNMENT ──
-    # If the overall market structure is strongly skewed, block counter-trend momentum fakeouts.
-    # Use OI Net >= 5.0 for both indices. This is achievable on real trend days (today Nifty hit 5.4+ early,
-    # BankNifty was always 10+) while still filtering out directionless chop (OI < 5).
-    oi_trend_thresh = 5.0
-    if macro_oi_net <= -oi_trend_thresh:
+    # If the overall market structure is strongly skewed, filter counter-trend fakeouts
+    # UNLESS short-term momentum is strongly breaking out (s_momentum >= 15 or composite score >= 12).
+    oi_trend_thresh = 15.0
+    has_strong_bull_momentum = "s_momentum" in df_latest.columns and (
+        (df_latest["s_momentum"].max() or 0) >= 15.0 or (df_latest["composite_alpha_score"].max() or 0) >= 12.0
+    )
+    has_strong_bear_momentum = "s_momentum" in df_latest.columns and (
+        (df_latest["s_momentum"].min() or 0) <= -15.0 or (df_latest["composite_alpha_score"].min() or 0) <= -12.0
+    )
+
+    if macro_oi_net <= -oi_trend_thresh and not has_strong_bull_momentum:
         # Bearish macro: Block CE
         df_latest = df_latest.filter(pl.col("option_type") != "CE")
-    elif macro_oi_net >= oi_trend_thresh:
+    elif macro_oi_net >= oi_trend_thresh and not has_strong_bear_momentum:
         # Bullish macro: Block PE
         df_latest = df_latest.filter(pl.col("option_type") != "PE")
         
@@ -958,7 +1016,7 @@ def run_mean_reversion_engine(df_res, t0, latest_spot_direction="NEUTRAL", macro
     
     pre_stale_count = df_latest.height
     if "real_timestamp" in df_latest.columns:
-        current_time_ms = time.time() * 1000
+        current_time_ms = clock.now_s() * 1000
         # Allow 60s staleness for choppy markets (data arrives less frequently on low-vol options)
         df_latest = df_latest.filter((current_time_ms - pl.col("real_timestamp")) < 60_000)
     
@@ -1051,8 +1109,8 @@ def run_mean_reversion_engine(df_res, t0, latest_spot_direction="NEUTRAL", macro
     # Base score: best of VWAP fade or BB reversal, plus exhaustion bonus
     # LATE-DAY PENALTY: After 2:30 PM, penalize MR scores so Strategy C/D (Power Hour/CAS) take priority.
     # Mean Reversion fades become increasingly dangerous as end-of-day positioning takes over.
-    mr_now_hour = datetime.now().hour
-    mr_now_minute = datetime.now().minute
+    mr_now_hour = clock.now().hour
+    mr_now_minute = clock.now().minute
     mr_tod_mult = 0.6 if (mr_now_hour >= 15 or (mr_now_hour == 14 and mr_now_minute >= 30)) else 1.0
     
     df_latest = df_latest.with_columns(
@@ -1456,7 +1514,7 @@ def add_live_greeks(df_res):
     else:
         ltps = np.zeros(len(spots), dtype=np.float64)
     
-    now = datetime.now()
+    now = clock.now()
     ts_list = []
     for e in df_res["expiry"].to_list():
         try:
@@ -1511,7 +1569,7 @@ def _parse_expiry_dt(expiry_input):
 
 _live_df_raw = None  # Module-level reference to live tick data, updated each main loop cycle
 
-def lookup_contract_iv(underlying, strike, option_type):
+def lookup_contract_iv(underlying, strike, option_type, expiry=None):
     """
     Compute implied volatility from live tick data.
     1. Check if the live tick buffer has an 'iv' column from the exchange feed.
@@ -1529,6 +1587,9 @@ def lookup_contract_iv(underlying, strike, option_type):
                 (pl.col("option_type") == option_type)
             )
             
+            if expiry is not None:
+                match = match.filter(pl.col("expiry") == str(expiry))
+            match = match.sort("timestamp")
             if not match.is_empty():
                 # Option 1: Exchange-provided IV column
                 if "iv" in match.columns:
@@ -1568,7 +1629,7 @@ def _newton_implied_vol(spot, strike, expiry_str, option_type, market_price, r=0
         if expiry_dt is None:
             return None
         
-        now = datetime.now()
+        now = clock.now()
         t = max((expiry_dt - now).total_seconds() / 86400.0 / 365.0, 0.0001)
         
         # Initial guess: start at 20% IV
@@ -1617,7 +1678,7 @@ def approximate_delta(spot, strike, expiry_dt, option_type, iv=None, r=0.07):
     if iv is None or iv <= 0:
         iv = 0.15  # fallback only if caller didn't provide
     
-    now = datetime.now()
+    now = clock.now()
     expiry_dt = _parse_expiry_dt(expiry_dt)
             
     if expiry_dt is not None:
@@ -1647,7 +1708,7 @@ def fair_price(spot, strike, expiry_dt, option_type, iv=None, r=0.07):
         return 0.0
     if iv is None or iv <= 0:
         iv = 0.15
-    now = datetime.now()
+    now = clock.now()
     expiry_dt = _parse_expiry_dt(expiry_dt)
     if expiry_dt is not None:
         # Standard calendar time to F&O close (15:40 IST).
@@ -1700,7 +1761,7 @@ def calculate_greeks(spot, strike, expiry_dt, option_type, iv=None, r=0.07):
         return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     if iv is None or iv <= 0:
         iv = 0.15
-    now = datetime.now()
+    now = clock.now()
     expiry_dt = _parse_expiry_dt(expiry_dt)
     if expiry_dt is not None:
         t = max((expiry_dt - now).total_seconds() / 86400.0 / 365.0, 0.0001)
@@ -1759,11 +1820,11 @@ def _update_adaptive_state(is_loss, sig=None):
                 cl_t = datetime.strptime(sig["closed_at"], "%Y-%m-%d %H:%M:%S")
                 if (cl_t - gen_t).total_seconds() < 600:
                     regime_state["whipsaw_penalty"] += 1
-                    regime_state["whipsaw_decay_until"] = time.time() + 1800
+                    regime_state["whipsaw_decay_until"] = clock.now_s() + 1800
                     log.info("WHIPSAW PENALTY INC: %d", regime_state["whipsaw_penalty"])
             except Exception: pass
         if consecutive_losses >= 2:
-            cooldown_until = datetime.now() + timedelta(minutes=ALC_COOLDOWN_MINUTES)
+            cooldown_until = clock.now() + timedelta(minutes=ALC_COOLDOWN_MINUTES)
             log.info("ALC ACTIVATED: %d consecutive losses. Cooldown until %s",
                      consecutive_losses, cooldown_until.strftime("%H:%M:%S"))
     else:
@@ -1790,14 +1851,18 @@ def _track_direction(option_type):
     if len(last_directions) >= SDT_MAX_SAME_SIDE:
         recent = last_directions[-SDT_MAX_SAME_SIDE:]
         if all(d == option_type for d in recent):
-            direction_cooldown_until = datetime.now() + timedelta(minutes=SDT_COOLDOWN_MINUTES)
+            direction_cooldown_until = clock.now() + timedelta(minutes=SDT_COOLDOWN_MINUTES)
             log.info("SDT ACTIVATED: %d consecutive %s trades. Direction cooldown until %s",
                      SDT_MAX_SAME_SIDE, option_type, direction_cooldown_until.strftime("%H:%M:%S"))
 
 
 def is_executable(row):
     """Pre-publish executability check: premium, spread, volume, cost."""
-    now_dt = datetime.now()
+    if strategy_family(row.get("_engine")) not in ENABLED_STRATEGIES:
+        return False, "strategy_disabled"
+    if row.get("underlying", "") not in ENABLED_UNDERLYINGS:
+        return False, "underlying_disabled"
+    now_dt = clock.now()
     ltp = row.get("ltp", 0) or 0
     bid = row.get("bid", 0) or 0
     ask = row.get("ask", 0) or 0
@@ -1811,7 +1876,7 @@ def is_executable(row):
         return False, "no_price"
         
     # Minimum Premium Check (Ignore deep OTM lottery tickets)
-    min_premium = 50 if "NIFTY" in underlying else 80
+    min_premium = 50 if underlying == "NIFTY" else 80  # "BANKNIFTY" also contains "NIFTY"
     if entry < min_premium:
         return False, f"premium_too_low={entry}<{min_premium}"
     
@@ -1844,7 +1909,7 @@ def is_executable(row):
     is_trending = row.get("is_trending", True)
     
     if is_expiry_day:
-        now_time = datetime.now().time()
+        now_time = clock.now().time()
         if now_time.hour > 12 or (now_time.hour == 12 and now_time.minute >= 30):
             # Deep ITM options (Chop Mode) have ~0 Gamma, so they are immune to this risk.
             if conf < 0.70 and is_trending:
@@ -1854,7 +1919,7 @@ def is_executable(row):
     # Based on real data: today's Nifty winner had conf=0.7331, loser had conf=0.7178.
     # 0.72 is the clean dividing line. Require conf >= 0.72 for all Nifty trades.
     if "NIFTY" in underlying and "BANK" not in underlying:
-        if conf < 0.72:
+        if conf < NIFTY_MIN_CONF:
             return False, f"nifty_low_conviction={conf:.2f}<0.72"
         
     # 3. Directional Checks (Lagging Trend Alignment and Divergence PRUNED)
@@ -1922,8 +1987,6 @@ def is_executable(row):
     # Checks both entry times AND exit times (real_closed_signals) to prevent chasing
     # a trade 5 seconds after the previous one hit its target.
     
-    TRADE_COOLDOWN_MINUTES = 3     # Minimum gap between any two trades (or after an exit)
-    MAX_TRADES_PER_WINDOW = 2      # Max trades in the rolling window
     WINDOW_MINUTES = 5             # Rolling window size
     
     recent_events = []
@@ -1982,7 +2045,7 @@ def is_executable(row):
     # ── FIX 1: ANTI FLIP-FLOP COOLDOWN ──────────────────────────────
     # After a losing trade, block the OPPOSITE direction for 5 minutes.
     # Prevents the classic chop pattern: CE loss → immediate PE → PE loss → immediate CE.
-    FLIP_FLOP_COOLDOWN = 5 * 60  # 5 minutes
+    FLIP_FLOP_COOLDOWN = 2 * 60  # 2 minutes
     if real_closed_signals:
         opposite_closed = [
             s for s in real_closed_signals
@@ -2002,9 +2065,9 @@ def is_executable(row):
             except (ValueError, TypeError):
                 pass
 
-    # ── SAME-DIRECTION COOLDOWN (15 min for loss, 5 min for win) ──
-    LOSS_DIRECTION_COOLDOWN = 15 * 60  
-    WIN_DIRECTION_COOLDOWN = 5 * 60
+    # ── SAME-DIRECTION COOLDOWN (5 min for loss, 2 min for win) ──
+    LOSS_DIRECTION_COOLDOWN = 5 * 60  
+    WIN_DIRECTION_COOLDOWN = 2 * 60
     if real_closed_signals:
         same_direction_closed = [
             s for s in real_closed_signals 
@@ -2020,8 +2083,8 @@ def is_executable(row):
                 
                 if last_same.get("pnl", 0) < 0:
                     if elapsed < LOSS_DIRECTION_COOLDOWN:
-                        # DYNAMIC JUDGMENT OVERRIDE for losses
-                        if conf >= 0.90:
+                        # DYNAMIC JUDGMENT OVERRIDE for losses: lowered from 0.90 to 0.70 to avoid missing good rebound trades
+                        if conf >= 0.70:
                             pass # Allow the trade, bypass cooldown
                         else:
                             remaining = int(LOSS_DIRECTION_COOLDOWN - elapsed)
@@ -2035,43 +2098,44 @@ def is_executable(row):
                 log.warning("Same-direction cooldown timestamp parse failed: %s", e)
 
     # ── MAX SAME-DIRECTION TRADES PER DAY ──
-    MAX_SAME_DIR_PER_DAY = 2
+    MAX_SAME_DIR_PER_DAY = 5
     closed_today = [s for s in real_closed_signals if s.get("closed_at") and s["closed_at"].startswith(now_dt.strftime("%Y-%m-%d"))]
     same_dir_today = [s for s in closed_today if s.get("option_type") == option_type and s.get("underlying") == underlying]
     if len(same_dir_today) >= MAX_SAME_DIR_PER_DAY:
         return False, f"max_{MAX_SAME_DIR_PER_DAY}_same_direction_trades_reached_for_{underlying}_{option_type}"
 
     # 6. System Health Monitor (Safe Mode) & Daily Max Loss
-    # MASTER FIX D: Tightened daily max loss from -5000 to -1500
     current_max_loss = get_dynamic_max_loss()
     if accumulated_daily_pnl < current_max_loss:
         return False, f"daily_max_loss_breached={accumulated_daily_pnl:.0f}<{current_max_loss}"
         
-    # Pause trading if >= 3 consecutive losses today
+    # Pause trading if >= 4 consecutive losses today
     closed_today.sort(key=lambda x: x["closed_at"])
     
-    if len(closed_today) >= 3:
-        last_3 = closed_today[-3:]
-        if all(s.get("pnl", 0) < 0 for s in last_3):
-            return False, "safe_mode_3_consecutive_losses_today"
+    if len(closed_today) >= 4:
+        last_4 = closed_today[-4:]
+        if all(s.get("pnl", 0) < 0 for s in last_4):
+            return False, "safe_mode_4_consecutive_losses_today"
             
     # --- Strategy-Specific Execution Validation ---
     engine_type = row.get("_engine", "Momentum Breakout")
     
     # 7. Time of Day Filters
     hour, minute = now_dt.hour, now_dt.minute
-    if hour == 9 and minute < 45:
+    if (hour, minute) < (9, ENTRY_START_MINUTE):
         return False, "time_of_day_early_block"
-    if hour > 15 or (hour == 15 and minute >= 36):
+    if (hour, minute) >= (15, 20):  # paper executor flattens and stops taking orders
         return False, "time_of_day_late_block"
         
     # --- Strategy C: Closing Auction / Power Hour Specific Validation ---
     if "POWER_HOUR" in engine_type or "Closing Auction" in engine_type:
         if hour == 15 and minute <= 35:
-            if row.get("ltp", 0) > 180:
-                return False, f"cas_premium_too_high_{row.get('ltp', 0)}>180"
-            if conf < 0.70:
-                return False, f"cas_low_conf={conf:.2f}<0.70"
+            cas_max_prem = 550 if underlying == "BANKNIFTY" else 250
+            ltp_now = row.get("ltp", 0) or 0
+            if ltp_now > cas_max_prem:
+                return False, f"cas_premium_too_high_{ltp_now}>{cas_max_prem}"
+            if conf < 0.65:
+                return False, f"cas_low_conf={conf:.2f}<0.65"
             return True, "PASSED_CAS_STRATEGY_C"
             
     # --- Strategy B: Mean Reversion Specific Validation (BEFORE Momentum gates) ---
@@ -2080,7 +2144,7 @@ def is_executable(row):
         abs_d = abs(row.get("delta", 0.75) or 0.75)
         if abs_d < 0.55 or abs_d > 0.92:
             return False, f"mean_rev_delta_out_of_range_{abs_d:.2f}_not_in_[0.55,0.92]"
-        if conf < 0.60:
+        if conf < MR_MIN_CONF:
             return False, f"mean_rev_low_conf={conf:.2f}<0.60"
         # Deep ITM premiums are naturally higher — allow up to MAX_BANKNIFTY_PREMIUM / NIFTY 600
         ltp_val = row.get("ltp", 0) or 0
@@ -2092,21 +2156,23 @@ def is_executable(row):
 
     # --- Strategy A: Momentum Breakout Specific Validation ---
     if hour == 14 and minute >= 45:
-        if conf < 0.80:
+        if conf < LATE_SESSION_MIN_CONF:
             return False, f"late_session_low_conf={conf:.2f}<0.80"
             
     # --- Premium Sweet Spot Guard for Momentum (only reached by Strategy A) ---
     ltp_val = row.get("ltp", 0) or 0
-    if underlying == "BANKNIFTY" and (ltp_val > 650 or ltp_val < 120):
-        return False, f"banknifty_premium_out_of_range_{ltp_val:.1f}_not_in_[120,650]"
-    elif underlying == "NIFTY" and (ltp_val > 250 or ltp_val < 35):
-        return False, f"nifty_premium_out_of_range_{ltp_val:.1f}_not_in_[35,250]"
+    max_banknifty = MAX_MOMENTUM_PREMIUM.get("BANKNIFTY", 2000)
+    max_nifty = MAX_MOMENTUM_PREMIUM.get("NIFTY", 600)
+    if underlying == "BANKNIFTY" and (ltp_val > max_banknifty or ltp_val < 100):
+        return False, f"banknifty_premium_out_of_range_{ltp_val:.1f}_not_in_[100,{max_banknifty}]"
+    elif underlying == "NIFTY" and (ltp_val > max_nifty or ltp_val < 35):
+        return False, f"nifty_premium_out_of_range_{ltp_val:.1f}_not_in_[35,{max_nifty}]"
 
     # --- P2: Early Session Settling Bar ---
     # Before 10:00 AM, VWAP and OI are highly volatile and regime detection is unstable.
     # Force a higher confidence threshold (0.75+) to prevent false breakouts.
     if hour == 9 and minute >= 45:
-        if conf < 0.75:
+        if conf < EARLY_SESSION_MIN_CONF:
             return False, f"early_session_low_conf={conf:.2f}<0.75"
 
     # --- European Open Directional Alignment (12:30 - 13:30 IST) ---
@@ -2170,13 +2236,13 @@ def is_executable(row):
     latest_spot_dir = latest_spot_directions.get(underlying, "NEUTRAL")
     
     # Base confidence threshold
-    req_conf = 0.70
+    req_conf = PUBLISH_THRESHOLD
     
     # Asymmetric counter-trend penalty: require 0.75+ for trades fighting the macro trend
     if option_type == "CE" and latest_spot_dir == "BEARISH":
-        req_conf = 0.75
+        req_conf = COUNTER_TREND_MIN_CONF
     elif option_type == "PE" and latest_spot_dir == "BULLISH":
-        req_conf = 0.75
+        req_conf = COUNTER_TREND_MIN_CONF
         
     if conf < req_conf:
         return False, f"macro_risk_failed_{conf:.2f}<{req_conf}_(regime={latest_spot_dir})"
@@ -2242,7 +2308,7 @@ def is_executable(row):
     return True, "OK"
 
 
-def compute_option_atr(df_raw, underlying, strike, option_type, period=20):
+def compute_option_atr(df_raw, underlying, strike, option_type, period=20, expiry=None):
     """
     Compute a proxy ATR (Average True Range) for a specific option contract
     from the tick buffer. Uses 1-minute bucketed high-low range.
@@ -2259,6 +2325,8 @@ def compute_option_atr(df_raw, underlying, strike, option_type, period=20):
             (pl.col("strike") == strike) &
             (pl.col("option_type") == option_type)
         )
+        if expiry is not None:
+            df_contract = df_contract.filter(pl.col("expiry") == str(expiry))
     except Exception:
         return None
     
@@ -2409,17 +2477,17 @@ def build_trade_idea(row, gen_dt, df_latest=None, df_raw=None):
     # Instead of computing stops from underlying spot price (which was giving
     # Rs 7 stops on Rs 200 options), compute from the option's own price action.
     strike_val = row.get("strike", 0)
-    option_atr = compute_option_atr(df_raw, underlying, strike_val, option_type)
+    option_atr = compute_option_atr(df_raw, underlying, strike_val, option_type, expiry=expiry_str)
     
     if option_atr and option_atr > 0:
         # ATR available: use it for adaptive stops
-        sl_mult = 3.5
+        sl_mult = ATR_STOP_MULT["TRENDING"]
         if current_regime == "CHOPPY_MEAN_REVERSION":
-            sl_mult = 2.5     # Tighter 2.5x ATR stop for choppy scalps
+            sl_mult = ATR_STOP_MULT["CHOPPY"]
             tp_mult_1 = 1.0   # Quick 1.0R scalp target (mean reversion to VWAP)
             tp_mult_2 = 1.5   # 1.5R secondary scalp target
         elif current_regime in ("PANIC_BEAR", "PANIC_BULL"):
-            sl_mult = 4.0     # Wider stop for panic moves
+            sl_mult = ATR_STOP_MULT["PANIC"]
             tp_mult_1 = 3.0
             tp_mult_2 = 5.0
         else:
@@ -2538,13 +2606,12 @@ def build_trade_idea(row, gen_dt, df_latest=None, df_raw=None):
     
     # Liquidity & Expiry guard: Hard cap lots to prevent illiquid huge sizing
     max_lots_limit = 5 if is_expiry_day else 10
-    max_lots = min(max_lots, max_lots_limit)
+    max_lots = min(max_lots, max_lots_limit, MAX_POSITION_LOTS)
     
     if max_lots < 1:
-        log.warning("build_trade_idea dropped %s %s %s: Stop too wide (%.2f) to afford 1 lot under ₹%d risk limit.", 
-                    underlying, strike_val, option_type, stop_dist, SCALP_STOP_RS)
+        log.info("No whole lot fits the stop and premium budgets for %s %s %s", underlying, strike_val, option_type)
         return None
-        
+
     quantity = max_lots * lot
     
     # ── HARD SCALPING LOGIC INTEGRATION ──
@@ -2696,7 +2763,7 @@ def print_trade_banner(idea):
 
 
 def send_telegram_alert(idea):
-    """Send instant Telegram push notification for a trade signal."""
+    """Route the signal to the local paper executor and optionally notify Telegram."""
     try:
         contract = f"{idea['underlying']} {idea['expiry']} {idea['strike']} {idea['option_type']}"
         lot = LOT_SIZE.get(idea['underlying'], 65)
@@ -2755,7 +2822,9 @@ def send_telegram_alert(idea):
         except Exception as e:
             log.warning("Webhook HTTP error: %s", e)
 
-        # 2. FIRE TELEGRAM NOTIFICATION SECOND (Non-blocking for order execution)
+        # Telegram is optional. The local webhook above runs in either case.
+        if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+            return
         try:
             url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
             resp = httpx.post(url, json={
@@ -2872,7 +2941,7 @@ def rewrite_live_csv():
             writer.writerow({k: v for k, v in s.items() if not k.startswith("_")})
 
 
-def sync_close_to_backend(sig, exit_price):
+def sync_close_to_backend(sig, exit_price, exit_reason="Engine Exit"):
     """Notify the Node.js backend ledger to close an open trade in real-time when trailing stop or target is hit."""
     try:
         resp = httpx.get("http://localhost:4000/api/ledger", timeout=2.0)
@@ -2887,7 +2956,8 @@ def sync_close_to_backend(sig, exit_price):
                     close_payload = {
                         "action": "CLOSE",
                         "tradeId": t.get("id"),
-                        "exitPrice": exit_price
+                        "exitPrice": exit_price,
+                        "exitReason": exit_reason
                     }
                     httpx.post("http://localhost:4000/api/ledger/trade", json=close_payload, timeout=3.0)
                     log.info("📢 Real-time backend exit sent for %s %s %s @ Rs.%.2f", 
@@ -2899,7 +2969,7 @@ def sync_close_to_backend(sig, exit_price):
 
 def update_signal_lifecycle(df_raw, df_scored=None):
     """Check all LIVE signals for expiry, trigger, and close conditions."""
-    now = datetime.now()
+    now = clock.now()
     now_str = now.strftime("%Y-%m-%d %H:%M:%S")
     
     # Get latest prices for option contracts
@@ -2964,7 +3034,7 @@ def update_signal_lifecycle(df_raw, df_scored=None):
                 sig["exit_price"] = exit_p
                 sig["closed_at"] = now_str
                 archive_signal(sig)
-                sync_close_to_backend(sig, exit_p)
+                sync_close_to_backend(sig, exit_p, "Engine EOD Exit")
                 status_changes["closed"] += 1
                 log.warning("CAS_EOD_FORCED_EXIT: Closing %s %s %s @ Rs.%.2f before 15:40 F&O close", 
                             sig["underlying"], sig["strike"], sig["option_type"], exit_p)
@@ -3090,7 +3160,7 @@ def update_signal_lifecycle(df_raw, df_scored=None):
                 sig["exit_price"] = ltp
                 sig["pnl_pct"], sig["pnl"] = calc_pnl(ltp)
                 archive_signal(sig)
-                sync_close_to_backend(sig, ltp)
+                sync_close_to_backend(sig, ltp, "Engine Stop")
                 status_changes["closed"] += 1
                 log.info("CLOSED (stop): %s %s %s @ Rs.%.2f pnl=%.2f%%",
                          sig["underlying"], sig["strike"], sig["option_type"], ltp, sig["pnl_pct"])
@@ -3104,7 +3174,7 @@ def update_signal_lifecycle(df_raw, df_scored=None):
                 sig["exit_price"] = ltp
                 sig["pnl_pct"], sig["pnl"] = calc_pnl(ltp)
                 archive_signal(sig)
-                sync_close_to_backend(sig, ltp)
+                sync_close_to_backend(sig, ltp, "Engine Target")
                 status_changes["closed"] += 1
                 log.info("CLOSED (target): %s %s %s @ Rs.%.2f pnl=%.2f%%",
                          sig["underlying"], sig["strike"], sig["option_type"], ltp, sig["pnl_pct"])
@@ -3119,7 +3189,7 @@ def update_signal_lifecycle(df_raw, df_scored=None):
                     elapsed_trig_sec = (now - trig_ts).total_seconds()
                     
                     # 1. Stale Choppy Scalp (3 min max hold if bleeding)
-                    if current_regime == "CHOPPY_MEAN_REVERSION" and elapsed_trig_sec >= 180 and trail_stop == stop:
+                    if current_regime == "CHOPPY_MEAN_REVERSION" and elapsed_trig_sec >= CHOPPY_STALE_EXIT_SEC and trail_stop == stop:
                         curr_pct, curr_pnl = calc_pnl(ltp)
                         if curr_pct <= 0.2:
                             sig["status"] = "CLOSED"
@@ -3127,20 +3197,20 @@ def update_signal_lifecycle(df_raw, df_scored=None):
                             sig["exit_price"] = ltp
                             sig["pnl_pct"], sig["pnl"] = curr_pct, curr_pnl
                             archive_signal(sig)
-                            sync_close_to_backend(sig, ltp)
+                            sync_close_to_backend(sig, ltp, "Stale Choppy Time Exit")
                             status_changes["closed"] += 1
                             log.info("CLOSED (stale_choppy_time_exit): %s %s %s @ Rs.%.2f after %ds",
                                      sig["underlying"], sig["strike"], sig["option_type"], ltp, int(elapsed_trig_sec))
                             continue
                             
                     # 2. Stale Momentum Breakout (90 min max hold)
-                    elif sig.get("_engine") == "Momentum Breakout" and elapsed_trig_sec >= 90 * 60:
+                    elif sig.get("_engine") == "Momentum Breakout" and elapsed_trig_sec >= MOMENTUM_MAX_HOLD_SEC:
                         sig["status"] = "CLOSED"
                         sig["closed_at"] = now_str
                         sig["exit_price"] = ltp
                         sig["pnl_pct"], sig["pnl"] = calc_pnl(ltp)
                         archive_signal(sig)
-                        sync_close_to_backend(sig, ltp)
+                        sync_close_to_backend(sig, ltp, "Momentum Time Exit")
                         status_changes["closed"] += 1
                         log.info("CLOSED (stale_momentum_time_exit >90m): %s %s %s @ Rs.%.2f after %ds pnl=%.2f%%",
                                  sig["underlying"], sig["strike"], sig["option_type"], ltp, int(elapsed_trig_sec), sig["pnl_pct"])
@@ -3165,13 +3235,13 @@ def update_signal_lifecycle(df_raw, df_scored=None):
                         decay_ticks = sig.get("_decay_ticks", 0) + 1
                         sig["_decay_ticks"] = decay_ticks
                         
-                        if decay_ticks >= 2:
+                        if decay_ticks >= SIGNAL_DECAY_TICKS:
                             sig["status"] = "CLOSED"
                             sig["closed_at"] = now_str
                             sig["exit_price"] = ltp
                             sig["pnl_pct"], sig["pnl"] = calc_pnl(ltp)
                             archive_signal(sig)
-                            sync_close_to_backend(sig, ltp)
+                            sync_close_to_backend(sig, ltp, "Signal Decay Exit")
                             status_changes["closed"] += 1
                             log.info("CLOSED (Signal Decay): %s %s %s @ Rs.%.2f pnl=%.2f%% (alpha=%.2f, ticks=%d)",
                                      sig["underlying"], sig["strike"], sig["option_type"], ltp, sig["pnl_pct"], comp_alpha, decay_ticks)
@@ -3187,7 +3257,7 @@ def update_signal_lifecycle(df_raw, df_scored=None):
                         trig_ts = datetime.strptime(trig_time_str.replace("T", " ")[:19], "%Y-%m-%d %H:%M:%S")
                         elapsed_trig_sec = (now - trig_ts).total_seconds()
                         # If 5+ mins elapsed, no progress (curr_pct <= 0.2%), and breakeven not locked yet
-                        if elapsed_trig_sec >= 300 and trail_stop == stop:
+                        if elapsed_trig_sec >= STALE_TRADE_EXIT_SEC and trail_stop == stop:
                             curr_pct, curr_pnl = calc_pnl(ltp)
                             if curr_pct <= 0.2:
                                 sig["status"] = "CLOSED"
@@ -3195,7 +3265,7 @@ def update_signal_lifecycle(df_raw, df_scored=None):
                                 sig["exit_price"] = ltp
                                 sig["pnl_pct"], sig["pnl"] = curr_pct, curr_pnl
                                 archive_signal(sig)
-                                sync_close_to_backend(sig, ltp)
+                                sync_close_to_backend(sig, ltp, "Stale Trade Time Exit")
                                 status_changes["closed"] += 1
                                 log.info("CLOSED (Stale Trade 5min): %s %s %s @ Rs.%.2f pnl=%.2f%%",
                                          sig["underlying"], sig["strike"], sig["option_type"], ltp, sig["pnl_pct"])
@@ -3243,7 +3313,7 @@ def print_status_dashboard():
     
     # Verify: no expired signal remains LIVE
     stale = [s for s in all_signals if s["status"] == "LIVE" and
-             s.get("_win_end_dt") and datetime.now() > s["_win_end_dt"]]
+             s.get("_win_end_dt") and clock.now() > s["_win_end_dt"]]
     if stale:
         print("  WARNING: " + str(len(stale)) + " stale LIVE signals!")
     else:
@@ -3257,6 +3327,8 @@ def print_status_dashboard():
 
 def send_telegram_message(text):
     """Send a plain text Telegram message."""
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return
     try:
         url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
         resp = httpx.post(url, json={
@@ -3269,13 +3341,31 @@ def send_telegram_message(text):
     except Exception as e:
         log.warning("Telegram message error: %s", e)
 
+FEED_STALE_ALERT_SEC = 120
+
+def is_market_session(now):
+    """Weekday session, skipping the first minutes after the open."""
+    minutes = now.hour * 60 + now.minute
+    return now.weekday() < 5 and 9 * 60 + 20 <= minutes <= 15 * 60 + 30
+
+
+def feed_alert_due(now, seconds_since_tick, already_sent):
+    return not already_sent and is_market_session(now) and seconds_since_tick > FEED_STALE_ALERT_SEC
+
+
+def daily_pnl_for_breaker(ledger, closed_pnl):
+    """Prefer the backend figure, which includes open positions."""
+    risk = ledger.get("dailyRisk") or {}
+    return float(risk["total"]) if risk.get("total") is not None else closed_pnl
+
+
 def check_daily_trade_limit():
     """Query the ledger to see how many trades we've taken today."""
     try:
         resp = httpx.get("http://localhost:4000/api/ledger", timeout=2.0)
         if resp.status_code == 200:
             ledger = resp.json()
-            today_str = datetime.now().strftime("%Y-%m-%d")
+            today_str = clock.now().strftime("%Y-%m-%d")
             trades_today = [t for t in ledger.get("trades", []) if t.get("timestamp", "").startswith(today_str)]
             return len(trades_today)
     except Exception as e:
@@ -3406,6 +3496,346 @@ def save_published_contracts():
     import json
     p.write_text(json.dumps([list(k) for k in published_contracts]))
 
+def select_and_publish(df_pub, df_raw):
+    """Choose and publish the best executable idea per index and direction.
+
+    Shared by the live loop and the backtester, so both make the same decisions.
+    Returns the number of signals published this cycle."""
+    # Deduplicate & Select Best via Execution Optimizer
+    now = clock.now()
+    gen_dt = now
+    new_signals = 0
+
+    candidates_by_group = {}
+    total_candidates = df_pub.height
+
+    df_latest = None
+    if not df_raw.is_empty():
+        latest_ts_val = df_raw["timestamp"].max()
+        df_latest = df_raw.filter(pl.col("timestamp") == latest_ts_val)
+
+    # 1. Gather executable candidates
+    current_rank = 1
+    for row in df_pub.sort("confidence", descending=True).iter_rows(named=True):
+        # Calculate regime for the trade
+        vol_regime = row.get("volatility_regime", 0.5)
+        momentum = abs(row.get("momentum_5", 0) or 0)
+        reg_conf = row.get("regime_confidence", 40)
+        underlying = row.get("underlying", "")
+        current_regime = current_regimes.get(underlying, "CHOPPY_MEAN_REVERSION")
+        is_trending = (reg_conf > 60 or momentum > 0.012) and current_regime == "TRENDING_MOMENTUM"
+        row["is_trending"] = is_trending
+
+        # Default action if not present
+        if "action" not in row or not row["action"]:
+            row["action"] = "BUY" if is_trending else "SELL"
+
+        contract_key = (
+            row.get("underlying", ""),
+            str(row.get("expiry", "")),
+            row.get("strike", 0),
+            row.get("option_type", ""),
+        )
+
+        if contract_key in published_contracts:
+            continue
+
+        executable, reason = is_executable(row)
+
+        # Log every generated idea, including rejected ones, for user review (with 60s deduplication)
+        idea_key = (
+            row.get("underlying", ""),
+            row.get("strike", 0),
+            row.get("option_type", ""),
+            row.get("action", "BUY"),
+            reason if not executable else "APPROVED"
+        )
+        now_dt_log = clock.now()
+        last_logged = _last_idea_logged_time.get(idea_key)
+        if last_logged is None or (now_dt_log - last_logged).total_seconds() >= 60:
+            _last_idea_logged_time[idea_key] = now_dt_log
+            ideas_log = Path("reports/all_generated_ideas.jsonl")
+            ideas_log.parent.mkdir(parents=True, exist_ok=True)
+            with open(ideas_log, "a") as f:
+                log_data = {
+                    "timestamp": now_dt_log.strftime("%Y-%m-%d %H:%M:%S"),
+                    "underlying": row.get("underlying", ""),
+                    "strike": row.get("strike", 0),
+                    "option_type": row.get("option_type", ""),
+                    "action": row.get("action", "BUY"),
+                    "confidence": round(row.get("confidence", 0), 4),
+                    "is_executable": executable,
+                    "rejection_reason": reason if not executable else "APPROVED"
+                }
+                f.write(json.dumps(log_data) + "\n")
+
+        if not executable:
+            log.debug(
+                "REJECTED: %s %s %s | conf=%.4f reason=%s",
+                row.get("underlying", ""), row.get("strike", 0),
+                row.get("option_type", ""), row.get("confidence", 0), reason
+            )
+            continue
+
+        # Group by underlying and direction (e.g. NIFTY CE)
+        group_key = (row.get("underlying", ""), row.get("option_type", ""))
+        if group_key not in candidates_by_group:
+            candidates_by_group[group_key] = []
+
+        # Keep top 3 per group
+        if len(candidates_by_group[group_key]) < 3:
+            row_copy = dict(row)
+            row_copy["_signal_rank"] = current_rank
+            row_copy["_total_candidates"] = total_candidates
+            candidates_by_group[group_key].append(row_copy)
+
+        current_rank += 1
+
+    # 2. Execution Optimizer
+    final_ideas = []
+    for group_key, candidates in candidates_by_group.items():
+        best_idea = None
+        best_exec_score = -999.0
+
+        candidate_list_telemetry = {}
+        for i, cand in enumerate(candidates):
+            contract_iv = lookup_contract_iv(cand.get("underlying", ""), cand.get("strike", 0), cand.get("option_type", ""), cand.get("expiry"))
+            d = approximate_delta(cand.get("spot", 0), cand.get("strike", 0), cand.get("expiry", ""), cand.get("option_type", ""), iv=contract_iv)
+            tp = fair_price(cand.get("spot", 0), cand.get("strike", 0), cand.get("expiry", ""), cand.get("option_type", ""), iv=contract_iv)
+            gamma, vega, theta, vanna, vomma, charm, speed = calculate_greeks(cand.get("spot", 0), cand.get("strike", 0), cand.get("expiry", ""), cand.get("option_type", ""), iv=contract_iv)
+            ltp = cand.get("ltp", 0) or 0
+            candidate_list_telemetry[f"candidate_{i+1}"] = {
+                "strike": cand.get("strike", 0),
+                "confidence": round(cand.get("confidence", 0), 4),
+                "delta": round(d, 4),
+                "iv": round(contract_iv * 100, 2),  # store as percentage for readability
+                "fair_price": round(tp, 2),
+                "fair_value_gap": round(ltp - tp, 2),
+                "gamma": round(gamma, 4),
+                "vega": round(vega, 2),
+                "theta": round(theta, 2),
+                "vanna": round(vanna, 4),
+                "vomma": round(vomma, 4),
+                "charm": round(charm, 4),
+                "speed": round(speed, 6)
+            }
+
+        for idx, c in enumerate(candidates):
+            idea = build_trade_idea(c, gen_dt, df_latest, df_raw=df_raw)
+            if idea is None:
+                continue
+
+            # Reuse Greeks from telemetry loop instead of recomputing
+            telem_key = f"candidate_{idx+1}"
+            telem = candidate_list_telemetry.get(telem_key, {})
+            delta = telem.get("delta", 0.5)
+            contract_iv = telem.get("iv", 15.0) / 100.0  # stored as %, convert back
+            tp = telem.get("fair_price", 0)
+            gamma = telem.get("gamma", 0)
+            vega = telem.get("vega", 0)
+            theta = telem.get("theta", 0)
+            vanna = telem.get("vanna", 0)
+            vomma = telem.get("vomma", 0)
+            charm = telem.get("charm", 0)
+            speed = telem.get("speed", 0)
+            delta_score = calculate_delta_score(delta)
+
+            # SpreadScore (0.0 to 1.0 normalized) - lower spread = higher score
+            bid = c.get("bid", 0) or 0
+            ask = c.get("ask", 0) or 0
+            mid = (bid + ask) / 2 if (bid > 0 and ask > 0) else 1
+            spread_pct = (ask - bid) / mid if mid > 0 else 1.0
+            spread_score = max(0.0, min(1.0, 1.0 - (spread_pct / 0.05)))  # 0% spread = 1.0, 5%+ = 0.0
+
+            # LiquidityScore (0.0 to 1.0 normalized) - higher volume = higher score
+            vol = c.get("volume", 0) or 0
+            liq_score = min(1.0, vol / 500000.0)  # 500k+ vol = 1.0
+
+            # Normalized Execution Score (confidence dominates, execution breaks ties)
+            exec_score = (
+                0.80 * idea["effective_confidence"] +
+                0.10 * delta_score +
+                0.05 * spread_score +
+                0.05 * liq_score
+            )
+
+            idea["selected_delta"] = round(delta, 4)
+            idea["selected_iv"] = round(contract_iv * 100, 2)  # percentage
+            idea["fair_price"] = round(tp, 2)
+            idea["fair_value_gap"] = round((c.get("ltp", 0) or 0) - tp, 2)
+            idea["gamma"] = round(gamma, 4)
+            idea["vega"] = round(vega, 2)
+            idea["theta"] = round(theta, 2)
+            idea["vanna"] = round(vanna, 4)
+            idea["vomma"] = round(vomma, 4)
+            idea["charm"] = round(charm, 4)
+            idea["speed"] = round(speed, 6)
+            idea["execution_score"] = round(exec_score, 4)
+            idea["execution_score_components"] = {
+                "confidence": round(idea["effective_confidence"], 4),
+                "delta": round(delta_score, 4),
+                "spread": round(spread_score, 4),
+                "liquidity": round(liq_score, 4)
+            }
+            idea["execution_rank"] = idx + 1
+            idea["signal_rank"] = c["_signal_rank"]
+            idea["total_candidates"] = c["_total_candidates"]
+            idea["candidate_list"] = candidate_list_telemetry
+
+            # Track all scored candidates for selected_reason derivation
+            idea["_exec_score"] = exec_score
+            idea["_exec_components"] = {
+                "confidence": idea["effective_confidence"],
+                "delta": delta_score,
+                "spread": spread_score,
+                "liquidity": liq_score
+            }
+
+            if exec_score > best_exec_score:
+                best_exec_score = exec_score
+                best_idea = idea
+
+        # Derive selected_reason: why did the winner beat others?
+        if best_idea and len(candidates) > 1:
+            reasons = ["highest_execution_score"]
+            best_comp = best_idea["_exec_components"]
+
+            for other_key in ["candidate_1", "candidate_2", "candidate_3"]:
+                other = candidate_list_telemetry.get(other_key, {})
+                if other.get("strike") == best_idea["strike"]:
+                    continue
+                if other.get("delta") and abs(best_comp["delta"]) > abs(other.get("delta", 0)):
+                    if "delta_preferred" not in reasons:
+                        reasons.append("delta_preferred")
+                if best_comp["spread"] > 0.5:
+                    if "better_spread" not in reasons:
+                        reasons.append("better_spread")
+                if best_comp["liquidity"] > 0.5:
+                    if "higher_liquidity" not in reasons:
+                        reasons.append("higher_liquidity")
+                if best_comp["confidence"] >= other.get("confidence", 0):
+                    if "higher_confidence" not in reasons:
+                        reasons.append("higher_confidence")
+
+            best_idea["selected_reason"] = reasons
+        elif best_idea:
+            best_idea["selected_reason"] = ["only_candidate"]
+
+        if best_idea:
+            final_ideas.append(best_idea)
+
+    # 3. Global Priority Ranking & Publishing
+    final_ideas.sort(key=lambda x: x.get("execution_score", 0), reverse=True)
+
+    for best_idea in final_ideas:
+            # DEBUG: Trace exactly what's happening in the publish gates
+            log.info("PUBLISH_GATE_DEBUG: %s %s %s | entry=%.2f | fvg=%.2f | has_features=%s | exec_score=%.4f",
+                     best_idea.get("underlying", ""), best_idea.get("strike", 0), best_idea.get("option_type", ""),
+                     best_idea.get("entry", 0), best_idea.get("fair_value_gap", -999),
+                     bool(best_idea.get("_features", {})), best_idea.get("execution_score", 0))
+
+            # ── STRICT PUBLISHING RATE LIMITER ──
+            # This prevents the engine from generating multiple candidates in the SAME cycle
+            # and publishing them all simultaneously.
+            now_dt_pub = clock.now()
+            recent_published = [
+                s for s in all_signals 
+                if s.get("generated_at") and 
+                (now_dt_pub - datetime.strptime(s["generated_at"], "%Y-%m-%d %H:%M:%S")).total_seconds() < 5 * 60
+            ]
+
+            skip_publish = False
+            reject_reason = ""
+            if len(recent_published) >= MAX_TRADES_PER_WINDOW:
+                reject_reason = f"Max {MAX_TRADES_PER_WINDOW} trades per 5 min reached"
+                log.warning("BLOCKED PUBLISH: %s", reject_reason)
+                skip_publish = True
+            elif recent_published:
+                last_signal = max(recent_published, key=lambda s: s["generated_at"])
+                last_time = datetime.strptime(last_signal["generated_at"], "%Y-%m-%d %H:%M:%S")
+                elapsed = (now_dt_pub - last_time).total_seconds()
+                if elapsed < TRADE_COOLDOWN_MINUTES * 60:
+                    reject_reason = f"{TRADE_COOLDOWN_MINUTES}-minute cooldown active. {int(TRADE_COOLDOWN_MINUTES * 60 - elapsed)}s remaining."
+                    log.warning("BLOCKED PUBLISH: %s", reject_reason)
+                    skip_publish = True
+
+            # Check for opposite direction in the same underlying
+            if not skip_publish:
+                for s in recent_published:
+                    if s.get("underlying") == best_idea["underlying"] and s.get("option_type") != best_idea["option_type"]:
+                        reject_reason = f"Opposite direction trade already taken on {best_idea['underlying']} recently."
+                        log.warning("BLOCKED PUBLISH: %s", reject_reason)
+                        skip_publish = True
+                        break
+
+            # STRICT METRICS GATE: Prevent blind execution
+            if not skip_publish:
+                features = best_idea.get("_features", {})
+                missing_metrics = []
+                idea_strategy = best_idea.get("strategy", "Momentum Breakout")
+                if idea_strategy == "Mean Reversion":
+                    critical_metrics = [
+                        "vwap_deviation", "s_vwap_fade", "s_exhaustion"
+                    ]
+                elif strategy_family(idea_strategy) == "power_hour":
+                    critical_metrics = ["delta_oi", "delta_volume", "ba_pressure", "spot"]
+                else:
+                    critical_metrics = [
+                        "rsi_14", "vwap_deviation", "trend_regime", "vwoim",
+                        "volume_burst", "s_oi_flow", "s_vwap", "momentum_5"
+                    ]
+                for critical_metric in critical_metrics:
+                    if features.get(critical_metric) is None:
+                        missing_metrics.append(critical_metric)
+
+                if missing_metrics:
+                    reject_reason = f"Blind trade detected. Missing core metrics: {missing_metrics}"
+                    log.warning("BLOCKED PUBLISH: %s", reject_reason)
+                    skip_publish = True
+
+            # FAIR VALUE GAP GATE: Removed for momentum breakouts (documented at line 1895)
+            # Only block if extreme gross overpricing (> 50% above theoretical) to avoid bad fills
+            if not skip_publish:
+                fvg = best_idea.get("fair_value_gap")
+                ltp_val = best_idea.get("ltp", 1) or 1
+                if fvg is not None and fvg > (ltp_val * 0.50):
+                    reject_reason = f"Option is severely overpriced (Fair Value Gap = {fvg:.2f} > 50% of LTP)."
+                    log.warning("BLOCKED PUBLISH: %s", reject_reason)
+                    skip_publish = True
+
+            if skip_publish:
+                with open("reports/publish_rejections.log", "a") as f:
+                    f.write(f"{clock.now().strftime('%Y-%m-%d %H:%M:%S')} - {best_idea['underlying']} {best_idea['strike']} {best_idea['option_type']} - {reject_reason}\n")
+                continue
+
+            publish_signal(best_idea)
+            print_trade_banner(best_idea)
+
+            contract_key = (
+                best_idea["underlying"],
+                str(best_idea["expiry"]),
+                best_idea["strike"],
+                best_idea["option_type"],
+            )
+            published_contracts.add(contract_key)
+            save_published_contracts()
+            all_signals.append(best_idea)
+            new_signals += 1
+
+            # SDT: Track direction for Same-Direction Throttle
+            _track_direction(best_idea["option_type"])
+
+            log.info(
+                "PUBLISHED: %s %s %s %s | conf=%.4f exec_score=%.4f entry=%.2f stop=%.2f t1=%.2f",
+                best_idea["underlying"], best_idea["expiry"], best_idea["strike"],
+                best_idea["option_type"], best_idea["effective_confidence"],
+                best_idea["execution_score"], best_idea["entry"],
+                best_idea["stop"], best_idea["target1"]
+            )
+
+    return new_signals
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="Phase O3A — Live Options Runner")
@@ -3426,6 +3856,17 @@ def main():
     log.info("Poll interval: %ss", POLL_INTERVAL_SEC)
     log.info("=" * 60)
     
+    # Send Upstox auth ready notification
+    if os.getenv("UPSTOX_ACCESS_TOKEN"):
+        now_str = clock.now().strftime("%Y-%m-%d %H:%M:%S")
+        send_telegram_message(
+            "🟢 *Upstox Auto-Auth Successful!*\n"
+            "━━━━━━━━━━━━━━━━━━━━━\n"
+            f"📅 Date: {now_str}\n"
+            "🔑 Access token generated & persisted.\n"
+            "🚀 Pipeline ready for market open."
+        )
+
     # Send market open notification
     send_telegram_message(
         "🟢 *MARKET SCANNER ONLINE*\n"
@@ -3483,6 +3924,9 @@ def main():
     cycle = 0
     market_close_sent = False
     last_processed_ts = 0  # Track latest tick timestamp to avoid reprocessing
+    last_new_tick_at = time.time()
+    feed_alert_sent = False
+    quote_alert_sent = False
     
     while True:
         # Loop every 1 second
@@ -3503,7 +3947,7 @@ def main():
                 
                 real_daily_pnl = 0.0
                 open_trades = []
-                now_date_str = datetime.now().strftime("%Y-%m-%d")
+                now_date_str = clock.now().strftime("%Y-%m-%d")
                 
                 for t in trades:
                     if t.get("status") == "CLOSED":
@@ -3516,6 +3960,14 @@ def main():
                         open_trades.append(t)
                         
                 current_max_loss = get_dynamic_max_loss()
+                real_daily_pnl = daily_pnl_for_breaker(ledger, real_daily_pnl)
+
+                stale_quotes = (ledger.get("quoteHealth") or {}).get("staleOpenTrades") or []
+                if stale_quotes and not quote_alert_sent:
+                    log.error("NO LIVE PRICE for open trades, stops are not being checked: %s", stale_quotes)
+                    send_telegram_message("⚠️ *NO LIVE PRICE* for open trades. Stops are not being checked.\n" + "\n".join(stale_quotes))
+                quote_alert_sent = bool(stale_quotes)
+
                 if real_daily_pnl <= current_max_loss:
                     log.error("🛑 TRUE DAILY MAX LOSS BREACHED! PnL: ₹%.2f <= ₹%.2f.", real_daily_pnl, current_max_loss)
                     
@@ -3526,7 +3978,8 @@ def main():
                                 close_payload = {
                                     "action": "CLOSE",
                                     "tradeId": ot.get("id"),
-                                    "exitPrice": ot.get("currentLtp") or ot.get("entryPrice")
+                                    "exitPrice": ot.get("currentLtp") or ot.get("entryPrice"),
+                                    "exitReason": "Daily Max Loss Breaker"
                                 }
                                 httpx.post("http://localhost:4000/api/ledger/trade", json=close_payload, timeout=5.0)
                                 log.info("Force Killed trade %s", ot.get("contractSymbol"))
@@ -3569,8 +4022,8 @@ def main():
                 log.debug("Macro refresh failed: %s", e)
             
         # Check F&O market close (15:40 IST — derivatives extended session ends)
-        now = datetime.now()
-        if not args.ignore_market_hours and now.hour >= 15 and now.minute >= 40 and not market_close_sent:
+        now = clock.now()
+        if not args.ignore_market_hours and (now.hour, now.minute) >= (15, 40) and not market_close_sent:
             total_published = len(all_signals)
             winners = [s for s in all_signals if s.get("pnl_pct", 0) > 0]
             losers = [s for s in all_signals if s.get("pnl_pct", 0) < 0]
@@ -3597,9 +4050,54 @@ def main():
             
         # Get UDP stream dataframe
         df_raw = get_udp_dataframe()
+        has_new_ticks = (df_raw is not None and not df_raw.is_empty() and "timestamp" in df_raw.columns
+                         and df_raw["timestamp"].max() > last_processed_ts)
+        if has_new_ticks:
+            last_new_tick_at = time.time()
+            feed_alert_sent = False
+        elif feed_alert_due(clock.now(), time.time() - last_new_tick_at, feed_alert_sent):
+            log.error("NO MARKET DATA for %ds. Check the recorder window and the Upstox login.", FEED_STALE_ALERT_SEC)
+            send_telegram_message("⚠️ *NO MARKET DATA* reaching the engine, so no trades can fire.\nCheck the recorder window and the Upstox login.")
+            feed_alert_sent = True
+
         if df_raw is None or df_raw.is_empty() or "timestamp" not in df_raw.columns:
             continue
         
+        market_now = clock.now().replace(tzinfo=clock.IST)
+        # Expiry-day condor paper strategy (own ledger; never allowed to stop the engine)
+        try:
+            from strategies import expiry_condor
+            expiry_condor.on_cycle(df_raw, market_now, notify=send_telegram_message)
+        except Exception as e:
+            log.warning("Expiry condor strategy error: %s", e)
+        # Opening-gap follow paper strategy (own ledger; never allowed to stop the engine)
+        try:
+            from strategies import gap_follow
+            gap_follow.on_cycle(df_raw, market_now, notify=send_telegram_message)
+        except Exception as e:
+            log.warning("Gap follow strategy error: %s", e)
+        # Overnight-after-an-up-day paper strategy (own ledger; never allowed to stop the engine)
+        try:
+            from strategies import overnight_up
+            overnight_up.on_cycle(df_raw, market_now, notify=send_telegram_message)
+        except Exception as e:
+            log.warning("Overnight strategy error: %s", e)
+        # Index trend paper model: NIFTY ETF above the 100-day average, liquid ETF below (own ledger)
+        try:
+            from strategies import index_trend
+            index_trend.on_cycle(df_raw, market_now, notify=send_telegram_message)
+        except Exception as e:
+            log.warning("Index trend strategy error: %s", e)
+        # High-reward paper model: trend calls plus the overnight spread, on its own account and ledgers
+        try:
+            from strategies import overnight_up, trend_calls
+            hr_cfg = trend_calls.load_config()
+            trend_calls.on_cycle(df_raw, market_now, config=hr_cfg, notify=send_telegram_message)
+            overnight_up.on_cycle(df_raw, market_now, config=trend_calls.overnight_config(hr_cfg),
+                                  ledger_path=trend_calls.OVERNIGHT_LEDGER_PATH, notify=send_telegram_message)
+        except Exception as e:
+            log.warning("High-reward strategy error: %s", e)
+
         # Update module-level reference so lookup_contract_iv can access live ticks
         global _live_df_raw
         _live_df_raw = df_raw
@@ -3650,7 +4148,7 @@ def main():
                 (~pl.col("underlying").is_in(blocked_symbols))
             )
         
-        log.info("Cycle Time: %s | Candidates: %d total, %d above threshold", datetime.now().strftime("%H:%M:%S"), df_conf.height, df_pub.height if not df_pub.is_empty() else 0)
+        log.info("Cycle Time: %s | Candidates: %d total, %d above threshold", clock.now().strftime("%H:%M:%S"), df_conf.height, df_pub.height if not df_pub.is_empty() else 0)
         
         if df_pub.is_empty():
             peak = round(float(df_conf["confidence"].max()), 4)
@@ -3666,335 +4164,7 @@ def main():
         if all_signals:
             changes = update_signal_lifecycle(df_raw, df_conf)
         
-        # Deduplicate & Select Best via Execution Optimizer
-        now = datetime.now()
-        gen_dt = now
-        new_signals = 0
-        
-        candidates_by_group = {}
-        total_candidates = df_pub.height
-        
-        df_latest = None
-        if not df_raw.is_empty():
-            latest_ts_val = df_raw["timestamp"].max()
-            df_latest = df_raw.filter(pl.col("timestamp") == latest_ts_val)
-        
-        # 1. Gather executable candidates
-        current_rank = 1
-        for row in df_pub.sort("confidence", descending=True).iter_rows(named=True):
-            # Calculate regime for the trade
-            vol_regime = row.get("volatility_regime", 0.5)
-            momentum = abs(row.get("momentum_5", 0) or 0)
-            reg_conf = row.get("regime_confidence", 40)
-            underlying = row.get("underlying", "")
-            current_regime = current_regimes.get(underlying, "CHOPPY_MEAN_REVERSION")
-            is_trending = (reg_conf > 60 or momentum > 0.012) and current_regime == "TRENDING_MOMENTUM"
-            row["is_trending"] = is_trending
-            
-            # Default action if not present
-            if "action" not in row or not row["action"]:
-                row["action"] = "BUY" if is_trending else "SELL"
-                
-            contract_key = (
-                row.get("underlying", ""),
-                str(row.get("expiry", "")),
-                row.get("strike", 0),
-                row.get("option_type", ""),
-            )
-            
-            if contract_key in published_contracts:
-                continue
-                
-            executable, reason = is_executable(row)
-            
-            # Log every generated idea, including rejected ones, for user review (with 60s deduplication)
-            idea_key = (
-                row.get("underlying", ""),
-                row.get("strike", 0),
-                row.get("option_type", ""),
-                row.get("action", "BUY"),
-                reason if not executable else "APPROVED"
-            )
-            now_dt_log = datetime.now()
-            last_logged = _last_idea_logged_time.get(idea_key)
-            if last_logged is None or (now_dt_log - last_logged).total_seconds() >= 60:
-                _last_idea_logged_time[idea_key] = now_dt_log
-                ideas_log = Path("reports/all_generated_ideas.jsonl")
-                ideas_log.parent.mkdir(parents=True, exist_ok=True)
-                with open(ideas_log, "a") as f:
-                    log_data = {
-                        "timestamp": now_dt_log.strftime("%Y-%m-%d %H:%M:%S"),
-                        "underlying": row.get("underlying", ""),
-                        "strike": row.get("strike", 0),
-                        "option_type": row.get("option_type", ""),
-                        "action": row.get("action", "BUY"),
-                        "confidence": round(row.get("confidence", 0), 4),
-                        "is_executable": executable,
-                        "rejection_reason": reason if not executable else "APPROVED"
-                    }
-                    f.write(json.dumps(log_data) + "\n")
-
-            if not executable:
-                log.debug(
-                    "REJECTED: %s %s %s | conf=%.4f reason=%s",
-                    row.get("underlying", ""), row.get("strike", 0),
-                    row.get("option_type", ""), row.get("confidence", 0), reason
-                )
-                continue
-            
-            # Group by underlying and direction (e.g. NIFTY CE)
-            group_key = (row.get("underlying", ""), row.get("option_type", ""))
-            if group_key not in candidates_by_group:
-                candidates_by_group[group_key] = []
-            
-            # Keep top 3 per group
-            if len(candidates_by_group[group_key]) < 3:
-                row_copy = dict(row)
-                row_copy["_signal_rank"] = current_rank
-                row_copy["_total_candidates"] = total_candidates
-                candidates_by_group[group_key].append(row_copy)
-            
-            current_rank += 1
-            
-        # 2. Execution Optimizer
-        final_ideas = []
-        for group_key, candidates in candidates_by_group.items():
-            best_idea = None
-            best_exec_score = -999.0
-            
-            candidate_list_telemetry = {}
-            for i, cand in enumerate(candidates):
-                contract_iv = lookup_contract_iv(cand.get("underlying", ""), cand.get("strike", 0), cand.get("option_type", ""))
-                d = approximate_delta(cand.get("spot", 0), cand.get("strike", 0), cand.get("expiry", ""), cand.get("option_type", ""), iv=contract_iv)
-                tp = fair_price(cand.get("spot", 0), cand.get("strike", 0), cand.get("expiry", ""), cand.get("option_type", ""), iv=contract_iv)
-                gamma, vega, theta, vanna, vomma, charm, speed = calculate_greeks(cand.get("spot", 0), cand.get("strike", 0), cand.get("expiry", ""), cand.get("option_type", ""), iv=contract_iv)
-                ltp = cand.get("ltp", 0) or 0
-                candidate_list_telemetry[f"candidate_{i+1}"] = {
-                    "strike": cand.get("strike", 0),
-                    "confidence": round(cand.get("confidence", 0), 4),
-                    "delta": round(d, 4),
-                    "iv": round(contract_iv * 100, 2),  # store as percentage for readability
-                    "fair_price": round(tp, 2),
-                    "fair_value_gap": round(ltp - tp, 2),
-                    "gamma": round(gamma, 4),
-                    "vega": round(vega, 2),
-                    "theta": round(theta, 2),
-                    "vanna": round(vanna, 4),
-                    "vomma": round(vomma, 4),
-                    "charm": round(charm, 4),
-                    "speed": round(speed, 6)
-                }
-            
-            for idx, c in enumerate(candidates):
-                idea = build_trade_idea(c, gen_dt, df_latest, df_raw=df_raw)
-                if idea is None:
-                    continue
-                
-                # Reuse Greeks from telemetry loop instead of recomputing
-                telem_key = f"candidate_{idx+1}"
-                telem = candidate_list_telemetry.get(telem_key, {})
-                delta = telem.get("delta", 0.5)
-                contract_iv = telem.get("iv", 15.0) / 100.0  # stored as %, convert back
-                tp = telem.get("fair_price", 0)
-                gamma = telem.get("gamma", 0)
-                vega = telem.get("vega", 0)
-                theta = telem.get("theta", 0)
-                vanna = telem.get("vanna", 0)
-                vomma = telem.get("vomma", 0)
-                charm = telem.get("charm", 0)
-                speed = telem.get("speed", 0)
-                delta_score = calculate_delta_score(delta)
-                
-                # SpreadScore (0.0 to 1.0 normalized) - lower spread = higher score
-                bid = c.get("bid", 0) or 0
-                ask = c.get("ask", 0) or 0
-                mid = (bid + ask) / 2 if (bid > 0 and ask > 0) else 1
-                spread_pct = (ask - bid) / mid if mid > 0 else 1.0
-                spread_score = max(0.0, min(1.0, 1.0 - (spread_pct / 0.05)))  # 0% spread = 1.0, 5%+ = 0.0
-                
-                # LiquidityScore (0.0 to 1.0 normalized) - higher volume = higher score
-                vol = c.get("volume", 0) or 0
-                liq_score = min(1.0, vol / 500000.0)  # 500k+ vol = 1.0
-                
-                # Normalized Execution Score (confidence dominates, execution breaks ties)
-                exec_score = (
-                    0.80 * idea["effective_confidence"] +
-                    0.10 * delta_score +
-                    0.05 * spread_score +
-                    0.05 * liq_score
-                )
-                
-                idea["selected_delta"] = round(delta, 4)
-                idea["selected_iv"] = round(contract_iv * 100, 2)  # percentage
-                idea["fair_price"] = round(tp, 2)
-                idea["fair_value_gap"] = round((c.get("ltp", 0) or 0) - tp, 2)
-                idea["gamma"] = round(gamma, 4)
-                idea["vega"] = round(vega, 2)
-                idea["theta"] = round(theta, 2)
-                idea["vanna"] = round(vanna, 4)
-                idea["vomma"] = round(vomma, 4)
-                idea["charm"] = round(charm, 4)
-                idea["speed"] = round(speed, 6)
-                idea["execution_score"] = round(exec_score, 4)
-                idea["execution_score_components"] = {
-                    "confidence": round(idea["effective_confidence"], 4),
-                    "delta": round(delta_score, 4),
-                    "spread": round(spread_score, 4),
-                    "liquidity": round(liq_score, 4)
-                }
-                idea["execution_rank"] = idx + 1
-                idea["signal_rank"] = c["_signal_rank"]
-                idea["total_candidates"] = c["_total_candidates"]
-                idea["candidate_list"] = candidate_list_telemetry
-                
-                # Track all scored candidates for selected_reason derivation
-                idea["_exec_score"] = exec_score
-                idea["_exec_components"] = {
-                    "confidence": idea["effective_confidence"],
-                    "delta": delta_score,
-                    "spread": spread_score,
-                    "liquidity": liq_score
-                }
-                
-                if exec_score > best_exec_score:
-                    best_exec_score = exec_score
-                    best_idea = idea
-            
-            # Derive selected_reason: why did the winner beat others?
-            if best_idea and len(candidates) > 1:
-                reasons = ["highest_execution_score"]
-                best_comp = best_idea["_exec_components"]
-                
-                for other_key in ["candidate_1", "candidate_2", "candidate_3"]:
-                    other = candidate_list_telemetry.get(other_key, {})
-                    if other.get("strike") == best_idea["strike"]:
-                        continue
-                    if other.get("delta") and abs(best_comp["delta"]) > abs(other.get("delta", 0)):
-                        if "delta_preferred" not in reasons:
-                            reasons.append("delta_preferred")
-                    if best_comp["spread"] > 0.5:
-                        if "better_spread" not in reasons:
-                            reasons.append("better_spread")
-                    if best_comp["liquidity"] > 0.5:
-                        if "higher_liquidity" not in reasons:
-                            reasons.append("higher_liquidity")
-                    if best_comp["confidence"] >= other.get("confidence", 0):
-                        if "higher_confidence" not in reasons:
-                            reasons.append("higher_confidence")
-                
-                best_idea["selected_reason"] = reasons
-            elif best_idea:
-                best_idea["selected_reason"] = ["only_candidate"]
-            
-            if best_idea:
-                final_ideas.append(best_idea)
-
-        # 3. Global Priority Ranking & Publishing
-        final_ideas.sort(key=lambda x: x.get("execution_score", 0), reverse=True)
-        
-        for best_idea in final_ideas:
-                # DEBUG: Trace exactly what's happening in the publish gates
-                log.info("PUBLISH_GATE_DEBUG: %s %s %s | entry=%.2f | fvg=%.2f | has_features=%s | exec_score=%.4f",
-                         best_idea.get("underlying", ""), best_idea.get("strike", 0), best_idea.get("option_type", ""),
-                         best_idea.get("entry", 0), best_idea.get("fair_value_gap", -999),
-                         bool(best_idea.get("_features", {})), best_idea.get("execution_score", 0))
-                
-                # ── STRICT PUBLISHING RATE LIMITER ──
-                # This prevents the engine from generating multiple candidates in the SAME cycle
-                # and publishing them all simultaneously.
-                now_dt_pub = datetime.now()
-                recent_published = [
-                    s for s in all_signals 
-                    if s.get("generated_at") and 
-                    (now_dt_pub - datetime.strptime(s["generated_at"], "%Y-%m-%d %H:%M:%S")).total_seconds() < 5 * 60
-                ]
-                
-                skip_publish = False
-                reject_reason = ""
-                if len(recent_published) >= 2:
-                    reject_reason = "Max 2 trades per 5 min reached"
-                    log.warning("BLOCKED PUBLISH: %s", reject_reason)
-                    skip_publish = True
-                elif recent_published:
-                    last_signal = max(recent_published, key=lambda s: s["generated_at"])
-                    last_time = datetime.strptime(last_signal["generated_at"], "%Y-%m-%d %H:%M:%S")
-                    elapsed = (now_dt_pub - last_time).total_seconds()
-                    if elapsed < 3 * 60:
-                        reject_reason = f"3-minute cooldown active. {int(180 - elapsed)}s remaining."
-                        log.warning("BLOCKED PUBLISH: %s", reject_reason)
-                        skip_publish = True
-                
-                # Check for opposite direction in the same underlying
-                if not skip_publish:
-                    for s in recent_published:
-                        if s.get("underlying") == best_idea["underlying"] and s.get("option_type") != best_idea["option_type"]:
-                            reject_reason = f"Opposite direction trade already taken on {best_idea['underlying']} recently."
-                            log.warning("BLOCKED PUBLISH: %s", reject_reason)
-                            skip_publish = True
-                            break
-                            
-                # STRICT METRICS GATE: Prevent blind execution
-                if not skip_publish:
-                    features = best_idea.get("_features", {})
-                    missing_metrics = []
-                    idea_strategy = best_idea.get("strategy", "Momentum Breakout")
-                    if idea_strategy == "Mean Reversion":
-                        critical_metrics = [
-                            "vwap_deviation", "s_vwap_fade", "s_exhaustion"
-                        ]
-                    else:
-                        critical_metrics = [
-                            "rsi_14", "vwap_deviation", "trend_regime", "vwoim",
-                            "volume_burst", "s_oi_flow", "s_vwap", "momentum_5"
-                        ]
-                    for critical_metric in critical_metrics:
-                        if features.get(critical_metric) is None:
-                            missing_metrics.append(critical_metric)
-                    
-                    if missing_metrics:
-                        reject_reason = f"Blind trade detected. Missing core metrics: {missing_metrics}"
-                        log.warning("BLOCKED PUBLISH: %s", reject_reason)
-                        skip_publish = True
-                            
-                # FAIR VALUE GAP GATE: Block execution if option is overvalued (FVG > 0)
-                if not skip_publish:
-                    fvg = best_idea.get("fair_value_gap")
-                    idea_strategy = best_idea.get("strategy", "Momentum Breakout")
-                    if fvg is not None and fvg > 0 and idea_strategy != "Mean Reversion":
-                        reject_reason = f"Option is overpriced (Fair Value Gap = {fvg:.2f} > 0)."
-                        log.warning("BLOCKED PUBLISH: %s", reject_reason)
-                        skip_publish = True
-                            
-                if skip_publish:
-                    with open("reports/publish_rejections.log", "a") as f:
-                        f.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} - {best_idea['underlying']} {best_idea['strike']} {best_idea['option_type']} - {reject_reason}\n")
-                    continue
-                
-                publish_signal(best_idea)
-                print_trade_banner(best_idea)
-                
-                contract_key = (
-                    best_idea["underlying"],
-                    str(best_idea["expiry"]),
-                    best_idea["strike"],
-                    best_idea["option_type"],
-                )
-                published_contracts.add(contract_key)
-                save_published_contracts()
-                all_signals.append(best_idea)
-                new_signals += 1
-                
-                # SDT: Track direction for Same-Direction Throttle
-                _track_direction(best_idea["option_type"])
-                
-                log.info(
-                    "PUBLISHED: %s %s %s %s | conf=%.4f exec_score=%.4f entry=%.2f stop=%.2f t1=%.2f",
-                    best_idea["underlying"], best_idea["expiry"], best_idea["strike"],
-                    best_idea["option_type"], best_idea["effective_confidence"],
-                    best_idea["execution_score"], best_idea["entry"],
-                    best_idea["stop"], best_idea["target1"]
-                )
-        
+        new_signals = select_and_publish(df_pub, df_raw)
         log.info("New signals: %d | Total published: %d", new_signals, len(published_contracts))
         
         # Rewrite live CSV to reflect current statuses
@@ -4036,7 +4206,7 @@ if __name__ == "__main__":
             median_lat = 0
         
         # Count statuses
-        now = datetime.now()
+        now = clock.now()
         live_count = 0
         expired_count = 0
         for sig in all_signals:

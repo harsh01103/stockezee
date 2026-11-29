@@ -32,7 +32,10 @@ class HeartbeatMonitor:
             loguru.logger.warning("REST validation failed. Attempting silent refresh...")
             refresh_success = await self.auth_manager.silent_refresh()
             if not refresh_success:
-                loguru.logger.error("Silent refresh failed. Stopping recorder.")
+                if self.auth_manager.analytics_token:
+                    loguru.logger.error("Market-data validation failed. Check connectivity and the configured Analytics Token.")
+                else:
+                    loguru.logger.error("Upstox rejected the saved login. Log in at http://localhost:4000/login, then start recorder.py again. Stopping recorder.")
                 import sys
                 self.is_running = False
                 if self.recorder:
@@ -57,8 +60,11 @@ class HeartbeatMonitor:
                 rows_buffered = len(self.storage.tick_buffer)
                 
                 # Check auth state
-                auth_meta = self.auth_manager.store.get_token_meta()
-                auth_state = auth_meta.state.value if auth_meta else "UNKNOWN"
+                if self.auth_manager.analytics_token:
+                    auth_state = "VALID" if auth_validated else "EXPIRED"
+                else:
+                    auth_meta = self.auth_manager.store.get_token_meta()
+                    auth_state = auth_meta.state.value if auth_meta else "UNKNOWN"
                 
                 is_ws_connected = self.recorder.provider.is_connected if self.recorder else False
                 active_subs = len(self.recorder.current_subscriptions) if self.recorder else 0

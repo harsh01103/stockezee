@@ -1,0 +1,30 @@
+# Strategy settings for runner.py. Every key matches an UPPER_CASE setting in runner.py,
+# and unknown keys stop the engine at start-up. Values here are the defaults the engine used
+# before they were moved out of the code.
+
+publish_threshold: 0.65        # minimum confidence to publish (adjusted for balanced opportunity capture)
+nifty_min_conf: 0.66           # adjusted from 0.72
+counter_trend_min_conf: 0.70   # adjusted from 0.75
+late_session_min_conf: 0.70    # adjusted from 0.80 for 14:45+ Power Hour breakouts
+early_session_min_conf: 0.68   # adjusted from 0.75 for 09:35-10:00 session open
+mr_min_conf: 0.58              # mean-reversion floor
+entry_start_minute: 35         # allow entries from 09:35 (was 09:45) to capture early trends
+
+trade_cooldown_minutes: 2      # reduced from 3 min to avoid missing fast second waves
+max_trades_per_window: 4       # increased from 2 per 5 min to allow scaling across indices
+
+atr_stop_mult:
+  TRENDING: 3.5
+  CHOPPY: 2.5
+  PANIC: 4.0
+
+choppy_stale_exit_sec: 180
+momentum_max_hold_sec: 5400
+stale_trade_exit_sec: 300
+signal_decay_ticks: 2
+
+# Enabled strategies and underlyings
+enabled_strategies: [momentum, power_hour]
+enabled_underlyings: [NIFTY, BANKNIFTY]
+
+max_position_lots: 1           # cap the intraday paper experiment at one whole lot

@@ -1,0 +1,10 @@
+*
+!index.html
+!package*.json
+!*.config.*
+!tsconfig*.json
+!vercel.ts
+!src/
+!src/**
+!public/
+!public/**

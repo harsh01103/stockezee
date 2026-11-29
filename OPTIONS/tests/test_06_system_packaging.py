@@ -93,7 +93,7 @@ def test_container_packaging():
 def test_frontend_distribution_packaging():
     """Validates Web Single Page Application & API Gateway manifest."""
     t0 = time.perf_counter()
-    web_dir = ROOT_DIR / "stock webpage - Copy"
+    web_dir = ROOT_DIR / "web"
     app_pkg = web_dir / "app" / "package.json"
     srv_pkg = web_dir / "server" / "package.json"
 

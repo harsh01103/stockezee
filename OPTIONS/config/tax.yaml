@@ -1,0 +1,10 @@
+# Income tax used to show each model's result after tax in the dashboard ledger (an estimate).
+# Charges on each trade (brokerage, STT, stamp duty, exchange and SEBI fees, GST) are already
+# deducted in every trade's net P&L. This file adds income tax on top, per financial year
+# (April to March), on each model's net gain in that year; a year with a net loss pays none.
+# Rates include the 4% health and education cess; surcharge is not included. Change them to
+# match your own tax position.
+fo_business_pct: 31.2           # F&O profits are non-speculative business income, taxed at your slab (30% + cess)
+equity_short_term_pct: 20.8     # equity ETF held up to 12 months (20% + cess)
+equity_long_term_pct: 13.0      # equity ETF held longer (12.5% + cess; the Rs 1.25 lakh yearly exemption is ignored)
+liquid_fund_pct: 31.2           # liquid/debt fund gains are taxed at your slab

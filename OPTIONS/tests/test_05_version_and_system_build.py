@@ -96,7 +96,7 @@ def audit_system_building():
 
     # Target 3: Express Webhook Gateway & AutoTrader Server Config
     t0 = time.perf_counter()
-    server_dir = os.path.join(ROOT_DIR, "stock webpage - Copy", "server")
+    server_dir = os.path.join(ROOT_DIR, "web", "server")
     pkg_path = os.path.join(server_dir, "package.json")
     has_server = os.path.exists(pkg_path)
     dt_srv = time.perf_counter() - t0
@@ -110,7 +110,7 @@ def audit_system_building():
 
     # Target 4: React / Vite Web Client App Configuration
     t0 = time.perf_counter()
-    app_dir = os.path.join(ROOT_DIR, "stock webpage - Copy", "app")
+    app_dir = os.path.join(ROOT_DIR, "web", "app")
     app_pkg = os.path.join(app_dir, "package.json")
     has_app = os.path.exists(app_pkg)
     dt_app = time.perf_counter() - t0

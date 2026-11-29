@@ -1,0 +1,14 @@
+# Overnight hold after an up day, PAPER forward test only (no broker orders are placed).
+# Setting for Rs 5,00,000: call spread, three strikes in the money against three strikes out.
+enabled: true
+underlying: NIFTY
+min_day_gain_pct: 0.0           # index must be above its opening price by more than this
+entry_time_ist: "15:24"
+entry_window_minutes: 4         # keep trying until 15:28 if quotes are missing
+itm_strikes: 3                  # buy the call three strikes in the money, on the next expiry after today
+sell_strikes_out: 3             # and sell the call three strikes out of the money
+exit_time_ist: "09:20"          # close from this time on the next session
+no_quote_wait_minutes: 10       # if a leg has no quote by then, close it at its intrinsic value with a 0.5% haircut
+lots: 1                         # used only when the loss limits are off
+max_lots: 3                     # raised from 1 to 3 lots
+use_risk_limits: true           # size each trade and stop for the month by config/risk_limits.yaml

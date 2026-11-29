@@ -30,10 +30,10 @@ RUN python setup.py bdist_wheel \
 FROM node:20-alpine AS web-gateway
 
 WORKDIR /app/web
-COPY "stock webpage - Copy/package*.json" ./
+COPY "web/package*.json" ./
 RUN npm install --omit=dev
 
-COPY "stock webpage - Copy/" ./
+COPY "web/" ./
 
 # STAGE 3: Final Production Runner Container
 FROM python:3.12-slim-bookworm AS production

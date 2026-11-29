@@ -13,6 +13,7 @@ from auth.schema import TokenMeta, TokenState
 CONFIG_DIR = Path("config")
 TOKEN_ENC_PATH = CONFIG_DIR / "token.enc"
 TOKEN_META_PATH = CONFIG_DIR / "token_meta.json"
+WEB_TOKEN_PATH = Path(__file__).resolve().parent.parent.parent / "web" / "server" / "data" / "upstox_token.json"
 
 class TokenStore:
     def __init__(self):
@@ -44,10 +45,9 @@ class TokenStore:
         env_token = os.getenv("UPSTOX_ACCESS_TOKEN")
         if env_token:
             return {"access_token": env_token}
-        web_token_path = Path(__file__).resolve().parent.parent.parent / "stock webpage - Copy" / "server" / "data" / "upstox_token.json"
-        if web_token_path.exists():
+        if WEB_TOKEN_PATH.exists():
             try:
-                data = json.loads(web_token_path.read_text(encoding="utf-8"))
+                data = json.loads(WEB_TOKEN_PATH.read_text(encoding="utf-8"))
                 if data.get("access_token"):
                     return data
             except Exception:
@@ -57,16 +57,15 @@ class TokenStore:
     def get_token_payload(self) -> Optional[Dict[str, str]]:
         """Retrieve and decrypt the token payload, falling back to web token store or env."""
         fallback = self._get_fallback_payload()
-        web_token_path = Path(__file__).resolve().parent.parent.parent / "stock webpage - Copy" / "server" / "data" / "upstox_token.json"
-        
+
         # If web token exists and is newer than token.enc, or token.enc is missing, sync immediately!
         should_sync_web = False
-        if web_token_path.exists() and fallback:
+        if WEB_TOKEN_PATH.exists() and fallback:
             if not TOKEN_ENC_PATH.exists():
                 should_sync_web = True
             else:
                 try:
-                    if web_token_path.stat().st_mtime > TOKEN_ENC_PATH.stat().st_mtime:
+                    if WEB_TOKEN_PATH.stat().st_mtime > TOKEN_ENC_PATH.stat().st_mtime:
                         should_sync_web = True
                 except Exception:
                     pass

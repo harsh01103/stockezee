@@ -70,7 +70,7 @@ tests/test_nse_chain.py::test_nse_tls_cffi_fingerprint PASSED           [ 25%]
 Validates the communication between the Python analytics loop and the Node.js Express execution server (`/server`):
 
 ```javascript
-// Location: stock webpage - Copy/test_pipeline.js & server/testWebhook.js
+// Location: web/test_pipeline.js & server/testWebhook.js
 import axios from 'axios';
 import assert from 'assert';
 

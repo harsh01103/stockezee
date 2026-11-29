@@ -1,3 +1,4 @@
+import os
 import asyncio
 import time
 import uuid
@@ -8,13 +9,13 @@ from typing import List
 
 from auth.auth_manager import AuthManager
 from auth.schema import TokenState
-from market.nse_client import NSEClient
-from market.strike_selector import StrikeSelector
+from strategies import trend_calls
+from core.clock import IST
 import yaml
 from market.feed_provider import FeedProvider, UpstoxProvider
 from market.storage import StorageManager
 from market.validator import MarketValidator
-from market.schema import MarketTick
+from market.schema import BOOK_FIELDS, MarketTick
 from market.heartbeat import HeartbeatMonitor
 from market.decoder import ProtobufDecoder
 from market.instrument_resolver import InstrumentResolver
@@ -24,8 +25,9 @@ class MarketRecorder:
         self.auth_manager = auth_manager
         self.session_id = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
         
-        self.nse_client = NSEClient(ttl_sec=20)
-        self.strike_selector = StrikeSelector(self.nse_client)
+        self.index_spots = {}
+        self.strikes_each_side = int(os.environ.get("STRIKES_EACH_SIDE", "12"))
+        self.min_monthly_days = int(trend_calls.load_config().get("min_days_to_expiry", 30))
         self.storage = StorageManager(dry_run=dry_run)
         self.validator = MarketValidator()
         self.udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -81,9 +83,11 @@ class MarketRecorder:
             tick.record_id = uuid.uuid4().hex
             
             if self.validator.validate(tick):
+                if tick.strike == 0 and tick.underlying in ("NIFTY", "BANKNIFTY") and tick.ltp > 0:
+                    self.index_spots[tick.underlying] = tick.ltp
                 # 4. UDP Zero-Latency Broadcast to runner.py
                 try:
-                    payload = tick.model_dump_json().encode('utf-8')
+                    payload = tick.model_dump_json(exclude=set(BOOK_FIELDS) - {"iv"}).encode('utf-8')
                     self.udp_sock.sendto(payload, self.udp_addr)
                 except Exception as e:
                     logger.debug(f"UDP send failed: {e}")
@@ -104,79 +108,30 @@ class MarketRecorder:
         while self.is_running:
             try:
                 self.metrics["subscription_attempts"] += 1
-                await self.strike_selector.update_universe()
-                
-                nifty_universe = self.strike_selector.get_selected_strikes("NIFTY")
-                banknifty_universe = self.strike_selector.get_selected_strikes("BANKNIFTY")
-                
-                new_subs = []
-                # Always add underlying index keys
-                new_subs.extend(["NSE_INDEX|Nifty 50", "NSE_INDEX|Nifty Bank"])
-                
-                for item in nifty_universe + banknifty_universe:
-                    underlying = "NIFTY" if "NIFTY" in str(item.get("underlying", "")) or item.get("underlyingValue") and len(nifty_universe) > 0 and item in nifty_universe else "BANKNIFTY"
-                    if item.get("underlying"):
-                         underlying = item.get("underlying")
-                    
-                    # Usually strike_selector passes the symbol, let's just infer from list membership
-                    symbol = "NIFTY" if item in nifty_universe else "BANKNIFTY"
-                    
-                    strike = item.get("strikePrice")
-                    expiry = item.get("expiryDate")
-                    opt_type = item.get("optionType", "")
-                    if not opt_type: # Fallback if optionType isn't explicitly set but we know it
-                        # Wait, NSE payload separates CE and PE into dicts, but StrikeSelector returns the combined dict.
-                        # We should generate both CE and PE if the item represents a strike
-                        pass
-                    
-                    # Re-map correctly based on standard NSE Option Chain structure
-                    ce_data = item.get("CE")
-                    pe_data = item.get("PE")
-                    
-                    if ce_data:
-                        ce_key = self.instrument_resolver.resolve(symbol, ce_data.get("expiryDate", expiry), ce_data.get("strikePrice", strike), "CE")
-                        if ce_key: new_subs.append(ce_key)
-                        
-                    if pe_data:
-                        pe_key = self.instrument_resolver.resolve(symbol, pe_data.get("expiryDate", expiry), pe_data.get("strikePrice", strike), "PE")
-                        if pe_key: new_subs.append(pe_key)
-                        
-                    # If the item itself is flattened (like in fallback)
-                    if item.get("optionType"):
-                        flat_key = self.instrument_resolver.resolve(symbol, item.get("expiryDate"), item.get("strikePrice"), item.get("optionType"))
-                        if flat_key: new_subs.append(flat_key)
-                
-                if len(new_subs) <= 2: # Only indices
-                    self.metrics["subscription_failures"] += 1
-                    logger.error("0 option subscriptions resolved! Rejecting.")
-                    # Keep existing subscriptions or exit
-                else:
-                    old_set = set(self.current_subscriptions)
-                    new_set = set(new_subs)
-                    
-                    to_unsubscribe = list(old_set - new_set)
-                    to_subscribe = list(new_set - old_set)
-                    
-                    if to_unsubscribe or to_subscribe:
-                        logger.info(f"Subscription update: +{len(to_subscribe)} / -{len(to_unsubscribe)}")
-                        
-                        if to_unsubscribe:
-                            self.provider.unsubscribe(to_unsubscribe)
-                            await asyncio.sleep(0.5)
-                            
-                        if to_subscribe:
-                            self.provider.subscribe(to_subscribe)
-                            
-                        self.current_subscriptions = list(new_set)
-                    
+                new_set = {"NSE_INDEX|Nifty 50", "NSE_INDEX|Nifty Bank"}
+                for symbol, spot in self.index_spots.items():
+                    new_set.update(self.instrument_resolver.subscription_keys(
+                        symbol, spot, datetime.now(IST).date(), self.strikes_each_side, self.min_monthly_days
+                    ))
+                # Keep open contracts priced when the index moves outside the ATM band.
+                for symbol, expiry, strike, kind in trend_calls.open_contracts():
+                    key = self.instrument_resolver.lookup_table.get(f"{symbol}_{expiry}_{float(strike)}_{kind}")
+                    if key:
+                        new_set.add(key)
+                old_set = set(self.current_subscriptions)
+                if self.provider.is_connected:
+                    if new_set - old_set:
+                        self.provider.subscribe(sorted(new_set - old_set))
+                    if old_set - new_set:
+                        self.provider.unsubscribe(sorted(old_set - new_set))
+                    self.current_subscriptions = sorted(new_set)
+                    self.metrics["active_subscription_count"] = len(new_set)
                     self.metrics["subscription_success"] += 1
-                    self.metrics["active_subscription_count"] = len(self.current_subscriptions)
-                    
             except Exception as e:
                 self.metrics["subscription_failures"] += 1
                 logger.error(f"Error managing subscriptions: {e}")
                 
-            await asyncio.sleep(60) # Refresh every 60s
+            await asyncio.sleep(60 if len(self.current_subscriptions) > 2 else 1)
 
     async def _storage_flusher(self):
         """Periodically flush storage to Parquet."""
@@ -231,7 +186,7 @@ class MarketRecorder:
         self.is_running = True
         
         # Cleanup old events
-        self.storage.cleanup_old_events(days=7)
+        self.storage.cleanup_old_events(days=int(os.environ.get("RAW_EVENT_RETENTION_DAYS", "365")))  # full feed messages, about 40 MB a day
         
         tasks = [
             asyncio.create_task(self._connection_monitor()),
@@ -244,6 +199,11 @@ class MarketRecorder:
         # Ingress Validation
         logger.info("Waiting for ingress validation...")
         startup_timeout = 300
+        if os.getenv("UPSTOX_ANALYTICS_TOKEN"):
+            now = datetime.now(IST)
+            open_time = now.replace(hour=9, minute=15, second=0, microsecond=0)
+            if (8, 45) <= (now.hour, now.minute) < (9, 15):
+                startup_timeout += (open_time - now).total_seconds()
         start_wait_time = time.time()
         validation_passed = False
         
@@ -261,7 +221,6 @@ class MarketRecorder:
             self.heartbeat.stop()
             self.provider.close(permanent=True)
             await self.storage.flush()
-            await self.nse_client.close()
             raise RuntimeError("Ingress validation failed. Refusing startup.")
             
         logger.info("Ingress validation passed. Recorder running.")
@@ -275,6 +234,5 @@ class MarketRecorder:
             self.heartbeat.stop()
             self.provider.close(permanent=True)
             await self.storage.flush()
-            await self.nse_client.close()
             self.validator.generate_report(self.session_id)
             logger.info(f"Session {self.session_id} ended.")

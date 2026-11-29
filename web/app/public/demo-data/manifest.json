@@ -1,0 +1,1306 @@
+{
+ "version": 2,
+ "generatedAt": "2026-11-12T22:04:21+00:00",
+ "source": "Recorded Upstox market data from this project's capture pipeline: real index ticks for the candles, real option last price, best bid/ask and open interest for the chain.",
+ "rate": 0.065,
+ "underlyings": {
+  "NIFTY": {
+   "lotSize": 65,
+   "strikeStep": 50
+  },
+  "BANKNIFTY": {
+   "lotSize": 30,
+   "strikeStep": 100
+  }
+ },
+ "days": [
+  {
+   "date": "2026-06-19",
+   "weekday": "Friday",
+   "files": 63,
+   "first": "10:27",
+   "last": "15:29",
+   "minutes": 303,
+   "underlyings": [
+    "NIFTY"
+   ],
+   "notes": [
+    "BANKNIFTY: fewer than 30 minutes of index ticks or no chain"
+   ],
+   "NIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.693,
+    "open": 23970.45,
+    "high": 24046.5,
+    "low": 23902,
+    "close": 24042.7,
+    "strikes": 10,
+    "bytes": 94691
+   }
+  },
+  {
+   "date": "2026-06-23",
+   "weekday": "Tuesday",
+   "files": 1040,
+   "first": "10:22",
+   "last": "15:29",
+   "minutes": 308,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.821,
+    "open": 24124.25,
+    "high": 24130.45,
+    "low": 23785.25,
+    "close": 23795.25,
+    "strikes": 18,
+    "bytes": 159271
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.821,
+    "open": 57897.95,
+    "high": 57933,
+    "low": 57080.25,
+    "close": 57102.65,
+    "strikes": 15,
+    "bytes": 146928
+   }
+  },
+  {
+   "date": "2026-06-24",
+   "weekday": "Wednesday",
+   "files": 1314,
+   "first": "10:23",
+   "last": "15:29",
+   "minutes": 307,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.805,
+    "open": 23938.35,
+    "high": 24089.75,
+    "low": 23932.15,
+    "close": 24014.75,
+    "strikes": 15,
+    "bytes": 132244
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.805,
+    "open": 57688.45,
+    "high": 58256,
+    "low": 57644.25,
+    "close": 58179.65,
+    "strikes": 15,
+    "bytes": 141522
+   }
+  },
+  {
+   "date": "2026-06-25",
+   "weekday": "Thursday",
+   "files": 3172,
+   "first": "09:17",
+   "last": "15:29",
+   "minutes": 373,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.995,
+    "open": 24111.7,
+    "high": 24261.1,
+    "low": 24039.3,
+    "close": 24052.85,
+    "strikes": 22,
+    "bytes": 223327
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.995,
+    "open": 58378.7,
+    "high": 58705.45,
+    "low": 58110.9,
+    "close": 58187.3,
+    "strikes": 21,
+    "bytes": 231299
+   }
+  },
+  {
+   "date": "2026-06-29",
+   "weekday": "Monday",
+   "files": 1535,
+   "first": "09:34",
+   "last": "15:29",
+   "minutes": 356,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.949,
+    "open": 24032.05,
+    "high": 24120,
+    "low": 23925.15,
+    "close": 23977.95,
+    "strikes": 18,
+    "bytes": 177439
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.949,
+    "open": 57932.95,
+    "high": 58253.8,
+    "low": 57641.35,
+    "close": 57836.45,
+    "strikes": 21,
+    "bytes": 221209
+   }
+  },
+  {
+   "date": "2026-06-30",
+   "weekday": "Tuesday",
+   "files": 2593,
+   "first": "09:15",
+   "last": "15:29",
+   "minutes": 375,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.848,
+    "open": 24031.6,
+    "high": 24031.6,
+    "low": 23830.2,
+    "close": 23918.3,
+    "strikes": 19,
+    "bytes": 191476
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-06-30",
+    "coverage": 0.848,
+    "open": 57999.75,
+    "high": 58001.65,
+    "low": 57457.7,
+    "close": 57690.6,
+    "strikes": 20,
+    "bytes": 212530
+   }
+  },
+  {
+   "date": "2026-07-01",
+   "weekday": "Wednesday",
+   "files": 1473,
+   "first": "09:38",
+   "last": "15:29",
+   "minutes": 352,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-07",
+    "coverage": 0.92,
+    "open": 23933.7,
+    "high": 24049.6,
+    "low": 23923.85,
+    "close": 23981,
+    "strikes": 17,
+    "bytes": 169478
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.92,
+    "open": 57572.7,
+    "high": 58134.15,
+    "low": 57569.95,
+    "close": 57906.15,
+    "strikes": 20,
+    "bytes": 223022
+   }
+  },
+  {
+   "date": "2026-07-02",
+   "weekday": "Thursday",
+   "files": 1411,
+   "first": "09:15",
+   "last": "13:18",
+   "minutes": 244,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-07",
+    "coverage": 0.651,
+    "open": 24075.1,
+    "high": 24159.2,
+    "low": 24062.2,
+    "close": 24149.95,
+    "strikes": 20,
+    "bytes": 134341
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.651,
+    "open": 58145.7,
+    "high": 58395.7,
+    "low": 57930.15,
+    "close": 58107.25,
+    "strikes": 20,
+    "bytes": 153137
+   }
+  },
+  {
+   "date": "2026-07-03",
+   "weekday": "Friday",
+   "files": 1269,
+   "first": "09:23",
+   "last": "15:29",
+   "minutes": 367,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-07",
+    "coverage": 0.776,
+    "open": 24331.3,
+    "high": 24373.35,
+    "low": 24252.75,
+    "close": 24271.2,
+    "strikes": 17,
+    "bytes": 174474
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.776,
+    "open": 58099.8,
+    "high": 58170.1,
+    "low": 57799.05,
+    "close": 57973.8,
+    "strikes": 19,
+    "bytes": 220189
+   }
+  },
+  {
+   "date": "2026-07-06",
+   "weekday": "Monday",
+   "files": 2423,
+   "first": "09:15",
+   "last": "14:29",
+   "minutes": 315,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-07",
+    "coverage": 0.821,
+    "open": 24306.85,
+    "high": 24458.25,
+    "low": 24290.05,
+    "close": 24403.35,
+    "strikes": 18,
+    "bytes": 153720
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.821,
+    "open": 57981.55,
+    "high": 58476.55,
+    "low": 57943,
+    "close": 58312.1,
+    "strikes": 20,
+    "bytes": 194924
+   }
+  },
+  {
+   "date": "2026-07-07",
+   "weekday": "Tuesday",
+   "files": 1592,
+   "first": "09:15",
+   "last": "15:29",
+   "minutes": 375,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-07",
+    "coverage": 0.992,
+    "open": 24464.85,
+    "high": 24530.2,
+    "low": 24349.5,
+    "close": 24353.7,
+    "strikes": 19,
+    "bytes": 193437
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.992,
+    "open": 58431.9,
+    "high": 58514.6,
+    "low": 58110.2,
+    "close": 58135.2,
+    "strikes": 19,
+    "bytes": 220866
+   }
+  },
+  {
+   "date": "2026-07-08",
+   "weekday": "Wednesday",
+   "files": 1617,
+   "first": "09:15",
+   "last": "15:29",
+   "minutes": 375,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-14",
+    "coverage": 1.0,
+    "open": 24259.55,
+    "high": 24299.75,
+    "low": 23807.25,
+    "close": 23895.7,
+    "strikes": 25,
+    "bytes": 267928
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 1.0,
+    "open": 57918.25,
+    "high": 58075.6,
+    "low": 56553.5,
+    "close": 56826.1,
+    "strikes": 30,
+    "bytes": 346319
+   }
+  },
+  {
+   "date": "2026-07-09",
+   "weekday": "Thursday",
+   "files": 3162,
+   "first": "09:15",
+   "last": "15:29",
+   "minutes": 375,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-14",
+    "coverage": 0.997,
+    "open": 23930.05,
+    "high": 24133.35,
+    "low": 23926.6,
+    "close": 23982.05,
+    "strikes": 18,
+    "bytes": 190869
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.997,
+    "open": 56867.3,
+    "high": 57464.2,
+    "low": 56867.3,
+    "close": 57322.6,
+    "strikes": 20,
+    "bytes": 237592
+   }
+  },
+  {
+   "date": "2026-07-10",
+   "weekday": "Friday",
+   "files": 1454,
+   "first": "09:54",
+   "last": "15:29",
+   "minutes": 336,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-14",
+    "coverage": 0.888,
+    "open": 24206.3,
+    "high": 24228.15,
+    "low": 24152.05,
+    "close": 24211.3,
+    "strikes": 17,
+    "bytes": 160797
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.888,
+    "open": 57879.85,
+    "high": 58251.95,
+    "low": 57817.6,
+    "close": 58052.15,
+    "strikes": 19,
+    "bytes": 198166
+   }
+  },
+  {
+   "date": "2026-07-13",
+   "weekday": "Monday",
+   "files": 694,
+   "first": "13:02",
+   "last": "15:29",
+   "minutes": 148,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-14",
+    "coverage": 0.357,
+    "open": 24213.5,
+    "high": 24250.85,
+    "low": 24185.2,
+    "close": 24211.65,
+    "strikes": 17,
+    "bytes": 71357
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.357,
+    "open": 57960.2,
+    "high": 58219.9,
+    "low": 57932.65,
+    "close": 58123.55,
+    "strikes": 18,
+    "bytes": 84239
+   }
+  },
+  {
+   "date": "2026-07-14",
+   "weekday": "Tuesday",
+   "files": 1814,
+   "first": "09:15",
+   "last": "15:29",
+   "minutes": 375,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-14",
+    "coverage": 0.997,
+    "open": 24076.35,
+    "high": 24156.4,
+    "low": 24023.9,
+    "close": 24035.15,
+    "strikes": 17,
+    "bytes": 171943
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.997,
+    "open": 57832.55,
+    "high": 57838.9,
+    "low": 57287.6,
+    "close": 57448.5,
+    "strikes": 20,
+    "bytes": 232323
+   }
+  },
+  {
+   "date": "2026-07-15",
+   "weekday": "Wednesday",
+   "files": 1568,
+   "first": "09:21",
+   "last": "15:29",
+   "minutes": 369,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-21",
+    "coverage": 0.984,
+    "open": 24169.1,
+    "high": 24220.05,
+    "low": 24010.95,
+    "close": 24075.65,
+    "strikes": 19,
+    "bytes": 198960
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.984,
+    "open": 57985.8,
+    "high": 58147.3,
+    "low": 57545.2,
+    "close": 57719.95,
+    "strikes": 20,
+    "bytes": 230795
+   }
+  },
+  {
+   "date": "2026-07-16",
+   "weekday": "Thursday",
+   "files": 1082,
+   "first": "09:15",
+   "last": "13:57",
+   "minutes": 283,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-21",
+    "coverage": 0.747,
+    "open": 24142.1,
+    "high": 24186,
+    "low": 24051.75,
+    "close": 24087.65,
+    "strikes": 18,
+    "bytes": 142852
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.747,
+    "open": 57831.1,
+    "high": 57895,
+    "low": 57420.15,
+    "close": 57515.65,
+    "strikes": 19,
+    "bytes": 166091
+   }
+  },
+  {
+   "date": "2026-07-17",
+   "weekday": "Friday",
+   "files": 1494,
+   "first": "09:44",
+   "last": "15:29",
+   "minutes": 346,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-21",
+    "coverage": 0.923,
+    "open": 24229.7,
+    "high": 24367.15,
+    "low": 24210.25,
+    "close": 24343.65,
+    "strikes": 18,
+    "bytes": 174625
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.923,
+    "open": 57905.45,
+    "high": 58593.9,
+    "low": 57842.35,
+    "close": 58576,
+    "strikes": 22,
+    "bytes": 235628
+   }
+  },
+  {
+   "date": "2026-07-20",
+   "weekday": "Monday",
+   "files": 1551,
+   "first": "09:15",
+   "last": "15:29",
+   "minutes": 375,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-21",
+    "coverage": 0.96,
+    "open": 24190.05,
+    "high": 24265.55,
+    "low": 24136.25,
+    "close": 24239.5,
+    "strikes": 17,
+    "bytes": 173994
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.957,
+    "open": 57738.25,
+    "high": 58107.55,
+    "low": 57533.1,
+    "close": 57975.35,
+    "strikes": 21,
+    "bytes": 239192
+   }
+  },
+  {
+   "date": "2026-07-21",
+   "weekday": "Tuesday",
+   "files": 1694,
+   "first": "09:15",
+   "last": "15:29",
+   "minutes": 375,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-21",
+    "coverage": 0.891,
+    "open": 24209.65,
+    "high": 24262.2,
+    "low": 24135.9,
+    "close": 24192.85,
+    "strikes": 17,
+    "bytes": 169608
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.891,
+    "open": 57846.65,
+    "high": 58226.6,
+    "low": 57804.95,
+    "close": 57820.65,
+    "strikes": 19,
+    "bytes": 217175
+   }
+  },
+  {
+   "date": "2026-07-22",
+   "weekday": "Wednesday",
+   "files": 1419,
+   "first": "09:17",
+   "last": "15:29",
+   "minutes": 373,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.875,
+    "open": 24083.45,
+    "high": 24111.35,
+    "low": 23961.6,
+    "close": 23991.25,
+    "strikes": 18,
+    "bytes": 187226
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.875,
+    "open": 57527.65,
+    "high": 57529.2,
+    "low": 56971.95,
+    "close": 57122.1,
+    "strikes": 20,
+    "bytes": 226262
+   }
+  },
+  {
+   "date": "2026-07-23",
+   "weekday": "Thursday",
+   "files": 1329,
+   "first": "09:18",
+   "last": "15:29",
+   "minutes": 372,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.827,
+    "open": 23894.6,
+    "high": 23989.05,
+    "low": 23807.35,
+    "close": 23871.85,
+    "strikes": 19,
+    "bytes": 198442
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.827,
+    "open": 56724.1,
+    "high": 56925.4,
+    "low": 56422.9,
+    "close": 56565.65,
+    "strikes": 20,
+    "bytes": 224083
+   }
+  },
+  {
+   "date": "2026-07-24",
+   "weekday": "Friday",
+   "files": 1648,
+   "first": "09:15",
+   "last": "15:29",
+   "minutes": 375,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.987,
+    "open": 23684.4,
+    "high": 23823.6,
+    "low": 23606.45,
+    "close": 23786.7,
+    "strikes": 19,
+    "bytes": 199552
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.987,
+    "open": 56172.25,
+    "high": 56830.6,
+    "low": 56035.7,
+    "close": 56755.4,
+    "strikes": 23,
+    "bytes": 258417
+   }
+  },
+  {
+   "date": "2026-07-27",
+   "weekday": "Monday",
+   "files": 1510,
+   "first": "09:17",
+   "last": "15:29",
+   "minutes": 373,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.973,
+    "open": 23928.55,
+    "high": 24011.1,
+    "low": 23891.7,
+    "close": 24003.65,
+    "strikes": 17,
+    "bytes": 173532
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.973,
+    "open": 57273.2,
+    "high": 57329.3,
+    "low": 56929.15,
+    "close": 57115.95,
+    "strikes": 19,
+    "bytes": 205597
+   }
+  },
+  {
+   "date": "2026-07-28",
+   "weekday": "Tuesday",
+   "files": 1459,
+   "first": "09:49",
+   "last": "15:29",
+   "minutes": 341,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.907,
+    "open": 24012.5,
+    "high": 24041,
+    "low": 23954.7,
+    "close": 23987.6,
+    "strikes": 17,
+    "bytes": 154948
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-07-28",
+    "coverage": 0.907,
+    "open": 56864.65,
+    "high": 57039.85,
+    "low": 56672.5,
+    "close": 56714.6,
+    "strikes": 18,
+    "bytes": 170358
+   }
+  },
+  {
+   "date": "2026-07-29",
+   "weekday": "Wednesday",
+   "files": 1476,
+   "first": "09:19",
+   "last": "15:29",
+   "minutes": 371,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-04",
+    "coverage": 0.968,
+    "open": 24186.15,
+    "high": 24283,
+    "low": 24162,
+    "close": 24241,
+    "strikes": 18,
+    "bytes": 186817
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.968,
+    "open": 57035.8,
+    "high": 57315.35,
+    "low": 56939.7,
+    "close": 57197.45,
+    "strikes": 19,
+    "bytes": 220701
+   }
+  },
+  {
+   "date": "2026-07-30",
+   "weekday": "Thursday",
+   "files": 1461,
+   "first": "09:42",
+   "last": "15:29",
+   "minutes": 348,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-04",
+    "coverage": 0.928,
+    "open": 24254.7,
+    "high": 24342.95,
+    "low": 24224.85,
+    "close": 24296.5,
+    "strikes": 17,
+    "bytes": 166197
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.928,
+    "open": 56848.95,
+    "high": 57236.65,
+    "low": 56768.9,
+    "close": 57105.9,
+    "strikes": 19,
+    "bytes": 207938
+   }
+  },
+  {
+   "date": "2026-07-31",
+   "weekday": "Friday",
+   "files": 1091,
+   "first": "09:15",
+   "last": "13:33",
+   "minutes": 259,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-04",
+    "coverage": 0.691,
+    "open": 24359.8,
+    "high": 24429.4,
+    "low": 24299.7,
+    "close": 24404.9,
+    "strikes": 18,
+    "bytes": 129845
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.691,
+    "open": 57225.9,
+    "high": 57409.85,
+    "low": 57142,
+    "close": 57340.5,
+    "strikes": 18,
+    "bytes": 144122
+   }
+  },
+  {
+   "date": "2026-08-03",
+   "weekday": "Monday",
+   "files": 1488,
+   "first": "09:17",
+   "last": "15:29",
+   "minutes": 373,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-04",
+    "coverage": 0.984,
+    "open": 24546.4,
+    "high": 24774.3,
+    "low": 24515.5,
+    "close": 24774.3,
+    "strikes": 17,
+    "bytes": 168274
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.981,
+    "open": 57546.7,
+    "high": 58247.95,
+    "low": 57489.3,
+    "close": 58247.95,
+    "strikes": 18,
+    "bytes": 204303
+   }
+  },
+  {
+   "date": "2026-08-04",
+   "weekday": "Tuesday",
+   "files": 1673,
+   "first": "09:15",
+   "last": "15:29",
+   "minutes": 375,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-04",
+    "coverage": 1.0,
+    "open": 24666.65,
+    "high": 24666.65,
+    "low": 24428.2,
+    "close": 24614.9,
+    "strikes": 20,
+    "bytes": 200064
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 1.0,
+    "open": 57873.4,
+    "high": 57926.45,
+    "low": 57352.65,
+    "close": 57907.2,
+    "strikes": 22,
+    "bytes": 251965
+   }
+  },
+  {
+   "date": "2026-08-05",
+   "weekday": "Wednesday",
+   "files": 1590,
+   "first": "09:18",
+   "last": "15:29",
+   "minutes": 372,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-11",
+    "coverage": 0.992,
+    "open": 24643.75,
+    "high": 24662.6,
+    "low": 24498.25,
+    "close": 24624.65,
+    "strikes": 18,
+    "bytes": 189216
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.992,
+    "open": 57887.75,
+    "high": 57929.7,
+    "low": 57457.05,
+    "close": 57739.95,
+    "strikes": 19,
+    "bytes": 216886
+   }
+  },
+  {
+   "date": "2026-08-06",
+   "weekday": "Thursday",
+   "files": 1489,
+   "first": "09:18",
+   "last": "15:29",
+   "minutes": 372,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-11",
+    "coverage": 0.992,
+    "open": 24635.3,
+    "high": 24676.8,
+    "low": 24605.95,
+    "close": 24636,
+    "strikes": 16,
+    "bytes": 166618
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.992,
+    "open": 57763.8,
+    "high": 58076.6,
+    "low": 57716.95,
+    "close": 58063.65,
+    "strikes": 19,
+    "bytes": 215307
+   }
+  },
+  {
+   "date": "2026-08-07",
+   "weekday": "Friday",
+   "files": 1481,
+   "first": "09:38",
+   "last": "15:29",
+   "minutes": 352,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-11",
+    "coverage": 0.925,
+    "open": 24601.8,
+    "high": 24628.55,
+    "low": 24522.9,
+    "close": 24570.65,
+    "strikes": 17,
+    "bytes": 167394
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.928,
+    "open": 57885.2,
+    "high": 57993.75,
+    "low": 57688.3,
+    "close": 57746.45,
+    "strikes": 18,
+    "bytes": 194844
+   }
+  },
+  {
+   "date": "2026-08-10",
+   "weekday": "Monday",
+   "files": 1131,
+   "first": "11:16",
+   "last": "15:29",
+   "minutes": 254,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-11",
+    "coverage": 0.677,
+    "open": 24600.35,
+    "high": 24618.9,
+    "low": 24543.05,
+    "close": 24583.8,
+    "strikes": 16,
+    "bytes": 111864
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.677,
+    "open": 57723.2,
+    "high": 57723.3,
+    "low": 57542.4,
+    "close": 57686.95,
+    "strikes": 16,
+    "bytes": 125280
+   }
+  },
+  {
+   "date": "2026-08-12",
+   "weekday": "Wednesday",
+   "files": 1213,
+   "first": "10:29",
+   "last": "15:29",
+   "minutes": 301,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-18",
+    "coverage": 0.8,
+    "open": 24373.05,
+    "high": 24435.95,
+    "low": 24265.95,
+    "close": 24435.95,
+    "strikes": 19,
+    "bytes": 159398
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.8,
+    "open": 57690.95,
+    "high": 57885.85,
+    "low": 57470,
+    "close": 57885.85,
+    "strikes": 19,
+    "bytes": 175619
+   }
+  },
+  {
+   "date": "2026-08-18",
+   "weekday": "Tuesday",
+   "files": 1409,
+   "first": "10:05",
+   "last": "15:29",
+   "minutes": 325,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-08-18",
+    "coverage": 0.867,
+    "open": 24223.25,
+    "high": 24233.4,
+    "low": 24154.9,
+    "close": 24154.9,
+    "strikes": 17,
+    "bytes": 148606
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-08-25",
+    "coverage": 0.867,
+    "open": 57318.6,
+    "high": 57414.9,
+    "low": 57218.75,
+    "close": 57262.4,
+    "strikes": 17,
+    "bytes": 167567
+   }
+  },
+  {
+   "date": "2026-10-12",
+   "weekday": "Monday",
+   "files": 250,
+   "first": "12:16",
+   "last": "13:23",
+   "minutes": 68,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-10-13",
+    "coverage": 0.176,
+    "open": 22381.8,
+    "high": 22410.95,
+    "low": 22357.45,
+    "close": 22368.85,
+    "strikes": 16,
+    "bytes": 30967
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-10-27",
+    "coverage": 0.176,
+    "open": 54856.35,
+    "high": 54960.6,
+    "low": 54810.5,
+    "close": 54838.85,
+    "strikes": 17,
+    "bytes": 36990
+   }
+  },
+  {
+   "date": "2026-10-13",
+   "weekday": "Tuesday",
+   "files": 521,
+   "first": "10:35",
+   "last": "15:13",
+   "minutes": 279,
+   "underlyings": [
+    "BANKNIFTY",
+    "NIFTY"
+   ],
+   "NIFTY": {
+    "expiry": "2026-10-13",
+    "coverage": 0.365,
+    "open": 22514.2,
+    "high": 22694.8,
+    "low": 22485.95,
+    "close": 22693.85,
+    "strikes": 19,
+    "bytes": 146898
+   },
+   "BANKNIFTY": {
+    "expiry": "2026-10-27",
+    "coverage": 0.365,
+    "open": 55198.45,
+    "high": 55476.5,
+    "low": 55046,
+    "close": 55473.4,
+    "strikes": 19,
+    "bytes": 166337
+   }
+  }
+ ],
+ "skipped": [
+  {
+   "date": "2026-06-18",
+   "files": 46,
+   "reason": "only 46 capture files"
+  },
+  {
+   "date": "2026-06-20",
+   "files": 1,
+   "reason": "only 1 capture files"
+  },
+  {
+   "date": "2026-06-22",
+   "files": 32,
+   "reason": "only 32 capture files"
+  },
+  {
+   "date": "2026-07-18",
+   "files": 1,
+   "reason": "only 1 capture files"
+  },
+  {
+   "date": "2026-07-26",
+   "files": 1,
+   "reason": "only 1 capture files"
+  },
+  {
+   "date": "2026-08-13",
+   "files": 1,
+   "reason": "only 1 capture files"
+  },
+  {
+   "date": "2026-08-19",
+   "files": 1,
+   "reason": "only 1 capture files"
+  },
+  {
+   "date": "2026-10-11",
+   "files": 1,
+   "reason": "only 1 capture files"
+  },
+  {
+   "date": "2026-10-20",
+   "files": 3,
+   "reason": "only 3 capture files"
+  }
+ ],
+ "totalBytes": 13978411
+}

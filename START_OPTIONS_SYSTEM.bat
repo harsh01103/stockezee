@@ -8,9 +8,14 @@ echo ======================================================================
 echo.
 
 set "ROOT_DIR=%~dp0"
-set "SERVER_DIR=%ROOT_DIR%stock webpage - Copy\server"
-set "APP_DIR=%ROOT_DIR%stock webpage - Copy\app"
+set "SERVER_DIR=%ROOT_DIR%web\server"
+set "APP_DIR=%ROOT_DIR%web\app"
 set "OPTIONS_DIR=%ROOT_DIR%OPTIONS"
+set "RESEARCH_DIR=%ROOT_DIR%web\python_service"
+
+echo Starting the research PDF reader on port 8000...
+powershell -NoProfile -Command "try { if ((Invoke-RestMethod 'http://127.0.0.1:8000/health' -TimeoutSec 2).service -eq 'research-pdf') { exit 0 } } catch {} exit 1"
+if errorlevel 1 start "Research PDF reader" /min /D "%RESEARCH_DIR%" python -m uvicorn app:app --host 127.0.0.1 --port 8000
 
 echo [1/4] Starting Backend API Server (Port 4000)...
 start "Backend API Server [Port 4000]" cmd /k "cd /d "%SERVER_DIR%" && node index.js"
@@ -48,11 +53,12 @@ start http://localhost:5173/#/options
 
 echo.
 echo ======================================================================
-echo  SYSTEM RUNNING! All 4 components are active for the market session:
+echo  Market services and research PDF reader:
 echo   1. Express Backend (Port 4000)
 echo   2. React Frontend (Port 5173)
 echo   3. Upstox Feed Recorder (recorder.py - Live WebSockets)
 echo   4. Quant Engine (runner.py - Greeks, VWOIM, Signals)
+echo   5. Research PDF reader (Port 8000)
 echo ======================================================================
 echo.
 timeout /t 5 >nul

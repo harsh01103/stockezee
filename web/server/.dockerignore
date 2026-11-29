@@ -1,0 +1,8 @@
+node_modules
+*.log
+run-logs
+.env
+.env.*
+!.env.example
+data/upstox_token.json
+data/ledger.json

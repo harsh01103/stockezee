@@ -292,7 +292,7 @@ gitGraph
    ```
 2. **Node.js Express API & Webhook Gateway:**
    ```powershell
-   cd "stock webpage - Copy\server"
+   cd "web\server"
    npm install
    npm run build
    ```
@@ -385,7 +385,7 @@ graph TD
 
 ### Stage 1: Ingestion Launch Terminal Output
 ```text
-PS C:\Harsh\StockProject\HARSH\OPTIONS!!!!!> .\START_OPTIONS_SYSTEM.bat
+PS C:\Harsh\StockProject\HARSH\stockezee> .\START_OPTIONS_SYSTEM.bat
 
 ==============================================================================
    HIGH-FREQUENCY OPTIONS QUANTITATIVE INGESTION ENGINE v4.5.1
@@ -1085,7 +1085,7 @@ stateDiagram-v2
 
 #### 2. Monorepo File Structure Mapping
 ```
-OPTIONS!!!!!/
+stockezee/
 ├── .gitignore                     # Comprehensive secrets & cache ignore rules
 ├── README.md                      # System architecture, quickstart & documentation
 ├── DIGITAL_ASSIGNMENT_3_REVIEW_3_MASTER_PORTFOLIO.md # This Complete Master Submission
@@ -1104,7 +1104,7 @@ OPTIONS!!!!!/
 │   ├── runner.py                  # Live execution runner & main orchestrator
 │   └── .env.example               # Sanitized credentials template
 │
-├── stock webpage - Copy/          # Full-Stack Web Platform
+├── web/          # Full-Stack Web Platform
 │   ├── app/                       # React / Vite / TypeScript single-page dashboard
 │   ├── server/                    # Node.js Express backend, Webhooks & Supabase routes
 │   └── api/                       # REST endpoints & market data proxies

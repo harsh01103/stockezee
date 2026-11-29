@@ -34,8 +34,12 @@ def score_momentum_opportunities(df: pl.DataFrame) -> pl.DataFrame:
         delta_quality = pl.lit(50.0)
     
     # 3. Chart Signals Quality (20%)
-    if "s_ema_cross" in df.columns and "s_vwap" in df.columns:
-        chart_score = ((pl.col("s_ema_cross").clip(lower_bound=0.0) + pl.col("s_vwap").clip(lower_bound=0.0)) * 10.0).clip(0.0, 100.0)
+    # The momentum engine names its EMA-cross score s_momentum (0..30); s_vwap runs 0..20 on the
+    # favourable side. Without this, the component sat at a constant 50 for every candidate.
+    momentum_col = "s_ema_cross" if "s_ema_cross" in df.columns else ("s_momentum" if "s_momentum" in df.columns else None)
+    if momentum_col and "s_vwap" in df.columns:
+        scale = 10.0 if momentum_col == "s_ema_cross" else 2.0
+        chart_score = ((pl.col(momentum_col).clip(lower_bound=0.0) + pl.col("s_vwap").clip(lower_bound=0.0)) * scale).clip(0.0, 100.0)
     else:
         chart_score = pl.lit(50.0)
     

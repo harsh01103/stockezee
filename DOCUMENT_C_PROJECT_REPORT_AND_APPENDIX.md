@@ -593,7 +593,7 @@ stateDiagram-v2
 
 #### 1. Repository Directory Structure
 ```text
-c:/Harsh/StockProject/HARSH/OPTIONS!!!!!/
+c:/Harsh/StockProject/HARSH/stockezee/
 ├── START_OPTIONS_SYSTEM.bat                 # Unified launcher for ingestion and execution daemons
 ├── IEEE_RESEARCH_PAPER_OPTIONS_QUANT_ENGINE.md # Complete publication research monograph
 ├── master_ml_models_all.R                   # Master R benchmarking pipeline (14 ML models)
@@ -618,7 +618,7 @@ c:/Harsh/StockProject/HARSH/OPTIONS!!!!!/
 │   ├── opportunities/                       # Strike selection, delta ranking, and scoring
 │   ├── reports/                             # JSON certifications and audit logs
 │   └── tests/                               # Pytest unit and integration test suite
-└── stock webpage - Copy/                    # Full-stack Node.js / React application
+└── web/                    # Full-stack Node.js / React application
     ├── server/                              # Express.js order gateway and AutoTrader
     │   ├── index.js                         # API server entrypoint (Port 4000)
     │   ├── mlScreener.js                    # Volatility Contraction Pattern (VCP) screener

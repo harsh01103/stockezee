@@ -1,12 +1,12 @@
 import pytest
 from market.decoder import ProtobufDecoder, FeedType
-from market.proto import MarketDataFeed_pb2 as pb
+from market.proto import MarketDataFeedV3_pb2 as pb
 
 def test_ltpc_decode():
     decoder = ProtobufDecoder()
     
     feed_response = pb.FeedResponse()
-    feed_response.type = pb.FeedResponse.live_feed
+    feed_response.type = pb.live_feed
     
     feed = feed_response.feeds["NSE_FO|NIFTY24JUN23000CE"]
     feed.ltpc.ltp = 150.5

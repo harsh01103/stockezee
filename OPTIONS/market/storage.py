@@ -63,14 +63,11 @@ class StorageManager:
         """Flush buffers to Parquet using zstd compression."""
         if self.dry_run:
             self.flush_count += 1
-            MAX_DRY_ROWS = 10000
             async with self.tick_lock:
                 self.rows_written_virtual += len(self.tick_buffer)
-                if len(self.tick_buffer) > MAX_DRY_ROWS:
-                    self.tick_buffer = self.tick_buffer[-MAX_DRY_ROWS:]
+                self.tick_buffer.clear()
             async with self.event_lock:
-                if len(self.event_buffer) > MAX_DRY_ROWS:
-                    self.event_buffer = self.event_buffer[-MAX_DRY_ROWS:]
+                self.event_buffer.clear()
             return
             
         now = datetime.now(timezone.utc)
