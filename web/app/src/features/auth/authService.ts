@@ -19,6 +19,7 @@ export const AUTH_MODE: AuthMode = isSupabaseConfigured ? 'supabase' : 'local';
  */
 const startHash = typeof window !== 'undefined' ? window.location.hash + window.location.search : '';
 export const OPENED_CONFIRMATION_LINK = AUTH_MODE === 'supabase' && /[#&?]type=(signup|email)(&|$)/.test(startHash);
+export const OPENED_RECOVERY_LINK = AUTH_MODE === 'supabase' && /[#&?]type=recovery(&|$)/.test(startHash);
 /** Error carried back by an expired or already-used email link, if any. */
 export const EMAIL_LINK_ERROR: string | null = (() => {
   const m = startHash.match(/error_description=([^&]+)/);
@@ -56,7 +57,13 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_FAILED = 5;
 const LOCK_MS = 60 * 1000;
 
-const redirectUrl = () => `${window.location.origin}${window.location.pathname}`;
+export function buildAuthRedirectUrl(origin: string, pathname: string): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const cleanPath = !pathname || pathname === '/index.html' ? '/' : pathname;
+  return `${cleanOrigin}${cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`}`;
+}
+
+const redirectUrl = () => buildAuthRedirectUrl(window.location.origin, window.location.pathname);
 const norm = (email: string) => email.trim().toLowerCase();
 
 /* ------------------------------------------------------------------ validation */

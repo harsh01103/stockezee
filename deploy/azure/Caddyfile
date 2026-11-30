@@ -1,11 +1,9 @@
 {$OPTIONS_API_HOST} {
-    @crossSite header Sec-Fetch-Site cross-site
-    respond @crossSite 403
     handle /api/* {
+        @crossSite header Sec-Fetch-Site cross-site
+        respond @crossSite 403
         header Cache-Control "private, no-store"
-        reverse_proxy 127.0.0.1:4000 {
-            header_up -Authorization
-        }
+        reverse_proxy 127.0.0.1:4000
     }
     handle {
         root * /srv/stock-options-ui

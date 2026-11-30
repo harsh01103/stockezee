@@ -3,6 +3,7 @@ import axios from 'axios';
 import {
   EMAIL_LINK_ERROR,
   OPENED_CONFIRMATION_LINK,
+  OPENED_RECOVERY_LINK,
   authService,
   isOwnerEmail,
   type AuthMode,
@@ -45,7 +46,7 @@ export const useAuth = () => useContext(AuthContext);
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const [recovery, setRecovery] = useState(false);
+  const [recovery, setRecovery] = useState(OPENED_RECOVERY_LINK);
   const [justVerified, setJustVerified] = useState(false);
   // While a confirmation link is being turned into "verified, please log in", ignore the temporary session.
   const confirming = useRef(OPENED_CONFIRMATION_LINK);
@@ -108,7 +109,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       loading,
       mode: authService.mode,
       recovery,
-      clearRecovery: () => setRecovery(false),
+      clearRecovery: () => {
+        setRecovery(false);
+        if (window.location.hash.includes('access_token') || window.location.hash.includes('type=recovery')) {
+          window.history.replaceState(null, '', `${window.location.pathname}#/login`);
+        }
+      },
       justVerified,
       linkError: EMAIL_LINK_ERROR,
       logout,

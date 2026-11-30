@@ -273,7 +273,7 @@ export function AuthScreen({ initialView = 'login' }: { initialView?: AuthView }
   const [code, setCode] = useState('');
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(linkError ? `${linkError}. Log in to get a new confirmation email.` : null);
+  const [error, setError] = useState<string | null>(linkError ? `${linkError}. Use Log in or Forgot password below to request a new link.` : null);
   const [notice, setNotice] = useState<string | null>(justVerified ? 'Email verified. Log in with your new account to continue.' : null);
   const [touched, setTouched] = useState(false);
   const cooldown = useCooldown();
@@ -362,7 +362,11 @@ export function AuthScreen({ initialView = 'login' }: { initialView?: AuthView }
     run(async () => {
       await authService.requestPasswordReset(email);
       cooldown.start();
-      go('reset', { notice: `If an account exists for ${email.trim()}, a reset code is on its way.` });
+      go('reset', {
+        notice: mode === 'supabase'
+          ? `If an account exists for ${email.trim()}, a password reset link is on its way.`
+          : `If an account exists for ${email.trim()}, a reset code is on its way.`,
+      });
     });
   };
 
@@ -391,7 +395,7 @@ export function AuthScreen({ initialView = 'login' }: { initialView?: AuthView }
     login: ['Welcome back', 'Log in to open your trading terminal and courses.'],
     signup: ['Create your account', 'Free. Your progress and paper portfolio stay with your account.'],
     verify: ['Check your email', ''],
-    forgot: ['Reset your password', 'Enter your account email and we will send a reset code.'],
+    forgot: ['Reset your password', mode === 'supabase' ? 'Enter your account email and we will send a password reset link.' : 'Enter your account email and we will send a reset code.'],
     reset: ['Set a new password', ''],
     recovery: ['Set a new password', 'You opened a reset link. Choose a new password.'],
   };
@@ -418,7 +422,7 @@ export function AuthScreen({ initialView = 'login' }: { initialView?: AuthView }
               )}
               <h1 className="text-[1.75rem] font-extrabold tracking-tight text-white" data-testid="auth-title">{title[view][0]}</h1>
               <p className="mb-6 mt-1.5 text-sm text-white/55">
-                {view === 'verify' ? (mode === 'supabase' ? <>Open the email we sent to <b className="text-white">{email.trim() || 'your email'}</b> and click <b className="text-white">Confirm your mail</b>.</> : <>Enter the 6-digit code we sent to <b className="text-white">{email.trim() || 'your email'}</b>.</>) : view === 'reset' ? <>Enter the code sent to <b className="text-white">{email.trim()}</b> and choose a new password.</> : title[view][1]}
+                {view === 'verify' ? (mode === 'supabase' ? <>Open the email we sent to <b className="text-white">{email.trim() || 'your email'}</b> and click <b className="text-white">Confirm your mail</b>.</> : <>Enter the 6-digit code we sent to <b className="text-white">{email.trim() || 'your email'}</b>.</>) : view === 'reset' ? (mode === 'supabase' ? <>Open the email we sent to <b className="text-white">{email.trim() || 'your email'}</b> and click <b className="text-white">Reset Password</b>.</> : <>Enter the code sent to <b className="text-white">{email.trim()}</b> and choose a new password.</>) : title[view][1]}
               </p>
 
               <div className="space-y-4">
@@ -499,18 +503,39 @@ export function AuthScreen({ initialView = 'login' }: { initialView?: AuthView }
                     <Field label="Email" icon={Mail} error={emailErr}>
                       <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" className={inputCls} data-testid="auth-email" required />
                     </Field>
-                    <SubmitBtn loading={loading}>Send reset code</SubmitBtn>
+                    <SubmitBtn loading={loading}>{mode === 'supabase' ? 'Send reset link' : 'Send reset code'}</SubmitBtn>
                   </form>
                 )}
 
-                {(view === 'reset' || view === 'recovery') && (
+                {view === 'reset' && mode === 'supabase' && (
+                  <div className="space-y-4">
+                    <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4" data-testid="reset-link-instructions">
+                      <ol className="space-y-2 text-sm text-white/75">
+                        <li className="flex gap-2.5"><span className="num flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-400/15 text-xs font-bold text-emerald-300">1</span>Open the reset email from Supabase Auth (check spam/promotions).</li>
+                        <li className="flex gap-2.5"><span className="num flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-400/15 text-xs font-bold text-emerald-300">2</span>Click <b className="text-white">Reset Password</b> inside the email to return straight here and set a new password.</li>
+                      </ol>
+                    </div>
+                    <div className="flex items-center justify-between text-[0.8125rem]">
+                      <button type="button" onClick={() => setCodeOpen(!codeOpen)} className="font-semibold text-white/50 hover:text-white" aria-expanded={codeOpen}>
+                        {codeOpen ? 'Hide code entry' : 'Got a 6-digit code instead?'}
+                      </button>
+                      <button type="button" onClick={resend} disabled={cooldown.left > 0 || loading} className="font-semibold text-emerald-300 hover:text-emerald-200 disabled:text-white/30">
+                        {cooldown.left > 0 ? `Resend in ${cooldown.left}s` : 'Resend email'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(view === 'recovery' || (view === 'reset' && (mode === 'local' || codeOpen))) && (
                   <form onSubmit={onReset} className="space-y-4" noValidate>
                     {view === 'reset' && (
                       <>
                         <OtpBoxes value={code} onChange={setCode} onComplete={() => undefined} disabled={loading} />
-                        <div className="flex justify-end text-[0.8125rem]">
-                          <button type="button" onClick={resend} disabled={cooldown.left > 0 || loading} className="font-semibold text-emerald-300 hover:text-emerald-200 disabled:text-white/30">{cooldown.left > 0 ? `Resend in ${cooldown.left}s` : 'Resend code'}</button>
-                        </div>
+                        {mode === 'local' && (
+                          <div className="flex justify-end text-[0.8125rem]">
+                            <button type="button" onClick={resend} disabled={cooldown.left > 0 || loading} className="font-semibold text-emerald-300 hover:text-emerald-200 disabled:text-white/30">{cooldown.left > 0 ? `Resend in ${cooldown.left}s` : 'Resend code'}</button>
+                          </div>
+                        )}
                       </>
                     )}
                     <Field label="New password" icon={Lock}>
@@ -522,7 +547,6 @@ export function AuthScreen({ initialView = 'login' }: { initialView?: AuthView }
                     </Field>
                     <SubmitBtn loading={loading}>Update password</SubmitBtn>
                     {view === 'reset' && mode === 'local' && <LocalInbox email={email} purpose="reset" />}
-                    {view === 'reset' && mode === 'supabase' && <p className="text-xs text-white/40">Got a link instead of a code? Open it on this device and you will be brought straight to this step.</p>}
                   </form>
                 )}
               </div>

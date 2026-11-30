@@ -33,6 +33,7 @@ const PAGES: Page[] = ['home', 'learner', 'demo', 'demo-commodities', 'options',
 /** Read the page from the URL hash (e.g. `#/demo-lab`). Falls back to the last visited page, then home. */
 function pageFromLocation(): Page {
   const hash = window.location.hash;
+  if (hash.includes('type=recovery')) return 'login';
   if (hash.includes('access_token')) return 'dashboard'; // magic-link redirect from email
   const match = hash.match(/^#\/?([a-z-]+)/);
   if (match && (PAGES as string[]).includes(match[1])) return match[1] as Page;
@@ -62,7 +63,7 @@ function App() {
     } catch {
       /* storage unavailable */
     }
-    if (!window.location.hash.includes('access_token') && window.location.hash !== `#/${currentPage}`) {
+    if (!window.location.hash.includes('access_token') && !window.location.hash.includes('type=recovery') && window.location.hash !== `#/${currentPage}`) {
       window.location.hash = `/${currentPage}`;
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
