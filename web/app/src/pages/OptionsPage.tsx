@@ -228,6 +228,7 @@ export function OptionsPage() {
   useEffect(() => {
     if (!selectedUnderlying) return;
     let active = true;
+    let retryTimer: number | undefined;
 
     if (!hasLoadedDashboard.current) {
       setLoadingDashboard(true);
@@ -246,7 +247,15 @@ export function OptionsPage() {
       })
       .catch((error: unknown) => {
         if (!active) return;
-        setErrorDashboard(error instanceof Error ? error.message : "Unable to load options dashboard right now.");
+        const msg = error instanceof Error ? error.message : "Unable to load options dashboard right now.";
+        setErrorDashboard(msg);
+        if (!selectedExpiry) {
+          setLoadingChain(false);
+        }
+        // Auto-retry initial load after rate-limit or transient backend startup error.
+        retryTimer = window.setTimeout(() => {
+          if (active) setReloadNonce((n) => n + 1);
+        }, 6_000);
       })
       .finally(() => {
         if (active) setLoadingDashboard(false);
@@ -254,8 +263,9 @@ export function OptionsPage() {
 
     return () => {
       active = false;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [selectedUnderlying, selectedExpiry, symbol]);
+  }, [selectedUnderlying, selectedExpiry, symbol, reloadNonce]);
 
   useEffect(() => {
     if (!selectedUnderlying || !selectedExpiry) return;
@@ -327,18 +337,23 @@ export function OptionsPage() {
       };
     }
 
-    const timer = window.setInterval(load, 5_000);
+    const fullRefreshMs = dashboard?.quote?.marketStatus === "closed" ? 60_000 : 12_000;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      load();
+    }, fullRefreshMs);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [filters.autoRefresh, filters.strikeCount, reloadNonce, selectedExpiry, selectedUnderlying, symbol, chartSource]);
+  }, [filters.autoRefresh, filters.strikeCount, reloadNonce, selectedExpiry, selectedUnderlying, symbol, chartSource, dashboard?.quote?.marketStatus]);
 
   useEffect(() => {
     if (!selectedUnderlying || !selectedExpiry || !filters.autoRefresh) return;
     let active = true;
 
     const pollLtp = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       optionsApi
         .getChainLtp(symbol, selectedExpiry)
         .then((ltpData) => {
@@ -368,22 +383,15 @@ export function OptionsPage() {
           });
         })
         .catch(() => {});
-
-      optionsApi
-        .getDashboard(symbol, selectedExpiry)
-        .then((data) => {
-          if (!active) return;
-          setDashboard(data);
-        })
-        .catch(() => {});
     };
 
-    const timer = window.setInterval(pollLtp, 500);
+    const ltpIntervalMs = dashboard?.quote?.marketStatus === "closed" ? 30_000 : 3_000;
+    const timer = window.setInterval(pollLtp, ltpIntervalMs);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [filters.autoRefresh, selectedExpiry, selectedUnderlying, symbol]);
+  }, [filters.autoRefresh, selectedExpiry, selectedUnderlying, symbol, dashboard?.quote?.marketStatus]);
 
   const pinnedStrikeMarkers = useMemo(
     () =>

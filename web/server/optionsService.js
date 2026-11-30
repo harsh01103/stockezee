@@ -83,7 +83,37 @@ function getEffectiveToken(runtimeAccessToken) {
   return process.env.DHAN_ACCESS_TOKEN || runtimeAccessToken || process.env.UPSTOX_ACCESS_TOKEN || null;
 }
 
-const requestCache = new Map();
+const dataCache = new Map();
+const inFlight = new Map();
+let vixCache = { value: null, expiresAt: 0 };
+let rateLimitedUntil = 0;
+let upstoxHttpGet = (url, config) => axios.get(url, config);
+
+const STALE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const RATE_LIMIT_DEFAULT_COOLDOWN_MS = 15_000;
+
+function cacheTtlForPath(path) {
+  const status = getMarketStatus();
+  const isClosed = status === "closed";
+  if (path.startsWith("/v2/option/contract")) {
+    return 15 * 60 * 1000;
+  }
+  if (path.startsWith("/v2/historical-candle/")) {
+    return isClosed ? 5 * 60 * 1000 : 30 * 1000;
+  }
+  return isClosed ? 60 * 1000 : 4 * 1000;
+}
+
+export function __setUpstoxHttpClientForTests(fn) {
+  upstoxHttpGet = fn || ((url, config) => axios.get(url, config));
+}
+
+export function __resetOptionsCacheForTests() {
+  dataCache.clear();
+  inFlight.clear();
+  vixCache = { value: null, expiresAt: 0 };
+  rateLimitedUntil = 0;
+}
 
 async function upstoxGet(path, runtimeAccessToken) {
   const token = getEffectiveToken(runtimeAccessToken);
@@ -93,35 +123,80 @@ async function upstoxGet(path, runtimeAccessToken) {
     throw err;
   }
 
-  const cacheKey = path;
   const now = Date.now();
-  if (requestCache.has(cacheKey)) {
-    const cached = requestCache.get(cacheKey);
-    if (now - cached.time < 3000) return cached.promise;
+  const cached = dataCache.get(path);
+  if (cached && now < cached.freshUntil) {
+    return cached.data;
+  }
+
+  if (now < rateLimitedUntil) {
+    if (cached && now < cached.staleUntil) {
+      return cached.data;
+    }
+    const waitSec = Math.max(1, Math.ceil((rateLimitedUntil - now) / 1000));
+    const err = new Error(`Market feed temporarily rate-limited by Upstox. Retrying automatically in ${waitSec}s.`);
+    err.status = 429;
+    throw err;
+  }
+
+  if (inFlight.has(path)) {
+    return inFlight.get(path);
   }
 
   const promise = (async () => {
     try {
-      const response = await axios.get(`https://api.upstox.com${path}`, {
+      const response = await upstoxHttpGet(`https://api.upstox.com${path}`, {
+        timeout: 6500,
         headers: {
           'Authorization': `Bearer ${token}`,
           'Accept': 'application/json'
         }
       });
+      const doneAt = Date.now();
+      const ttl = cacheTtlForPath(path);
+      dataCache.set(path, {
+        data: response.data,
+        freshUntil: doneAt + ttl,
+        staleUntil: doneAt + STALE_MAX_AGE_MS,
+      });
       return response.data;
     } catch (error) {
-      if (error.response?.status === 401 || error.response?.status === 403) {
+      const status = error.response?.status;
+      if (status === 401 || status === 403) {
         const err = new Error('Upstox authentication required or expired. Login again.');
-        err.status = error.response?.status;
+        err.status = status;
         throw err;
       }
-      const err = new Error(error.response?.data?.errors?.[0]?.message || error.message);
-      err.status = error.response?.status || 500;
+
+      if (status === 429) {
+        const retryHeader = Number(error.response?.headers?.['retry-after']);
+        const cooldownMs = Number.isFinite(retryHeader) && retryHeader > 0
+          ? Math.min(retryHeader * 1000, 60_000)
+          : RATE_LIMIT_DEFAULT_COOLDOWN_MS;
+        rateLimitedUntil = Date.now() + cooldownMs;
+        const stale = dataCache.get(path);
+        if (stale && Date.now() < stale.staleUntil) {
+          return stale.data;
+        }
+      }
+
+      const stale = dataCache.get(path);
+      if (stale && Date.now() < stale.staleUntil && (!status || status >= 500 || status === 429)) {
+        return stale.data;
+      }
+
+      const rawMsg = error.response?.data?.errors?.[0]?.message || error.message;
+      const err = new Error(status === 429
+        ? 'Market feed rate-limited by Upstox (429). Retrying automatically in a few seconds.'
+        : rawMsg);
+      err.status = status || 500;
       throw err;
+    } finally {
+      inFlight.delete(path);
     }
   })();
 
-  requestCache.set(cacheKey, { time: now, promise });
+  inFlight.set(path, promise);
   return promise;
 }
 
@@ -404,11 +479,14 @@ export async function getOptionsDashboard(symbol, instruments, runtimeAccessToke
   const step = pickStep(quoteObj.price);
   const atmStrike = Math.round(quoteObj.price / step) * step;
 
-  let vix = null;
-  try {
-    const vixQ = await yahooFinance.quote("^INDIAVIX");
-    vix = Number(vixQ.regularMarketPrice).toFixed(2);
-  } catch (e) { }
+  let vix = vixCache.value;
+  if (!vix || Date.now() >= vixCache.expiresAt) {
+    try {
+      const vixQ = await yahooFinance.quote("^INDIAVIX");
+      vix = Number(vixQ.regularMarketPrice).toFixed(2);
+      vixCache = { value: vix, expiresAt: Date.now() + 60_000 };
+    } catch { /* keep prior vix if available */ }
+  }
 
   return {
     underlying: {
