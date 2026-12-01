@@ -305,12 +305,12 @@ async function pollSignals() {
   });
 
   if (neededChains.size === 0) return;
-  console.log('[AutoTrader Debug] neededChains:', Array.from(neededChains));
+  if (process.env.AUTOTRADER_DEBUG === '1') console.log('[AutoTrader Debug] neededChains:', Array.from(neededChains));
 
   // Fetch LTPs
   const chainLtps = await fetchChainQuotes(neededChains);
 
-  console.log('[AutoTrader Debug] chainLtps keys:', Object.keys(chainLtps));
+  if (process.env.AUTOTRADER_DEBUG === '1') console.log('[AutoTrader Debug] chainLtps keys:', Object.keys(chainLtps));
 
   // The same daily limit applies even if runner.py is not running.
   const dailyRisk = getDailyRisk();
@@ -648,7 +648,7 @@ async function pollSignals() {
     tradeLastQuoteAt.set(trade.id, Date.now());
     const realisticExit = tradeExitPrice(trade, chainLtps);
     if (realisticExit !== null) tradeExitFillCache.set(trade.id, { price: realisticExit, at: Date.now() });
-    console.log('[AutoTrader Debug] Updated livePrice for', trade.id, 'to', livePrice);
+    if (process.env.AUTOTRADER_DEBUG === '1') console.log('[AutoTrader Debug] Updated livePrice for', trade.id, 'to', livePrice);
     
     // A leftover auto-trade must still be closed even if its tracking data was lost.
     const isSell = trade.action === "SELL";

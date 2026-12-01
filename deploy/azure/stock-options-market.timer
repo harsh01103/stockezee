@@ -3,7 +3,7 @@ Description=Check NSE worker schedule
 
 [Timer]
 OnBootSec=5s
-OnCalendar=*-*-* *:*:00,15,30,45
+OnCalendar=*-*-* *:*:00
 AccuracySec=1s
 
 [Install]

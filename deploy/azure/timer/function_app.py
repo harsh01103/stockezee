@@ -55,8 +55,8 @@ def todays_windows(now):
         windows = market_windows(payload, now.date())
     except (OSError, KeyError, ValueError, TypeError):
         logging.exception("Calendar lookup failed")
-        # Use only today's verified hours. Without them the dedicated VM stays off.
-        return cached or []
+        # Distinguish an unavailable calendar from a verified exchange holiday.
+        return cached
     blob.upload_blob(json.dumps({"checked": now.isoformat(), "response": payload}), overwrite=True)
     return windows
 

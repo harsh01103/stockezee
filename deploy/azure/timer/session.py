@@ -2,8 +2,8 @@
 from datetime import datetime, time, timedelta, timezone
 
 IST = timezone(timedelta(hours=5, minutes=30))
-START = time(8, 45)
-STOP = time(15, 45)
+START = time(8, 0)  # Allow boot before the 08:15 pre-market scheduler.
+STOP = time(17, 0)  # Allow the 16:10 closing research run to finish.
 
 
 def market_windows(payload, day):
@@ -21,8 +21,17 @@ def market_windows(payload, day):
 
 def power_action(now, windows, state):
     local = now.astimezone(IST)
-    trading_day = any(start.date() == local.date() for start, _ in windows)
-    needed = trading_day and START <= local.time() < STOP
+    today = local.date()
+    if windows is None:
+        # Without a verified calendar, bound fallback runtime to regular weekday hours so outages never strand the VM on 24/7.
+        needed = local.weekday() < 5 and START <= local.time() < STOP
+    else:
+        sessions = [(start, end) for start, end in windows if start.date() == today]
+        needed = False
+        if sessions:
+            first = min(datetime.combine(today, START, IST), min(start for start, _ in sessions) - timedelta(minutes=30))
+            last = max(datetime.combine(today, STOP, IST), max(end for _, end in sessions) + timedelta(minutes=60))
+            needed = first <= local < last
     if needed and state in ("deallocated", "stopped"):
         return "start"
     if not needed and state in ("running", "stopped"):

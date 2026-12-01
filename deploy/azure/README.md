@@ -1,6 +1,6 @@
 # Vercel dashboard and scheduled Azure options engine
 
-The Azure gateway serves the dashboard from /srv/stock-options-ui during the VM window. Vercel can also serve the dashboard and recorded Demo Lab outside these hours once connected. A dedicated Ubuntu VM runs the Express API, Redis, PDF reader, Upstox recorder and paper signal engine. A separate Azure Function checks the dated NFO calendar every minute, requests VM startup at 08:45 IST and requests deallocation at 15:45 IST on dates with an NFO session. Boot and shutdown take additional time. The managed OS disk retains the ledger, reports and recordings. Live APIs are unavailable while the VM is off.
+The Azure gateway serves the dashboard from /srv/stock-options-ui during the VM window. Vercel can also serve the dashboard and recorded Demo Lab outside these hours once connected. A dedicated Ubuntu VM runs the Express API, Redis, PDF reader, Upstox recorder and paper signal engine. A separate Azure Function checks the dated NFO calendar every minute, requests VM startup at 08:00 IST and requests deallocation at 17:00 IST on dates with an NFO session. Boot and shutdown take additional time. The managed OS disk retains the ledger, reports and recordings. Live APIs are unavailable while the VM is off.
 
 ## 1. Select the Azure resources
 
@@ -63,11 +63,11 @@ az account set --subscription YOUR_SUBSCRIPTION_ID
 az functionapp deployment source config-zip --resource-group YOUR_FUNCTION_GROUP --name YOUR_FUNCTION_APP --src options-timer.zip --build-remote true
 ```
 
-Verify that `market_power` appears under Functions and has a successful invocation. The timer checks all seven days so it can run special weekend sessions and skip holidays. It refreshes the calendar every 15 minutes. During a broker calendar outage, it follows today's last verified schedule. Without valid hours for today it requests deallocation. Logs distinguish calendar failures from announced holidays. To pause automation for maintenance, set `AzureWebJobs.market_power.Disabled=true` in the Function App. [Azure Functions deployment](https://learn.microsoft.com/azure/azure-functions/flex-consumption-how-to) Â· [Upstox market timings](https://upstox.com/developer/api-documentation/get-market-timings/)
+Verify that `market_power` appears under Functions and has a successful invocation. The timer checks all seven days so it can run special weekend sessions and skip holidays. It refreshes the calendar every 15 minutes. During a broker calendar outage, it follows today's last verified schedule, or the regular 08:00-17:00 IST weekday window (and deallocates outside it) when no verified schedule is available. Logs distinguish calendar failures from announced holidays. To pause automation for maintenance, set `AzureWebJobs.market_power.Disabled=true` in the Function App. [Azure Functions deployment](https://learn.microsoft.com/azure/azure-functions/flex-consumption-how-to) · [Upstox market timings](https://upstox.com/developer/api-documentation/get-market-timings/)
 
 ## 4. Publish the dashboard
 
-For the Azure gateway, build `web/app` with `VITE_READ_ONLY_FEED=true` and copy the contents of `dist/` to `/srv/stock-options-ui` on the VM. The authenticated API is served from the same HTTPS origin. The VM requests shutdown at 15:45 IST even on dates with a later special session.
+For the Azure gateway, build `web/app` with `VITE_READ_ONLY_FEED=true` and copy the contents of `dist/` to `/srv/stock-options-ui` on the VM. The authenticated API is served from the same HTTPS origin. The timer extends the window for special sessions to include 30 minutes before opening and at least one hour after closing.
 
 Use a confirmed **personal Hobby** project for non-commercial use and the included `vercel.app` address. Keep optional paid services disabled. Vercel pauses Hobby usage when its included limits are exhausted. [Vercel plans](https://vercel.com/docs/plans)
 
@@ -75,4 +75,4 @@ Use `web/app` as the Vercel project root. Set the production environment variabl
 
 For a CLI deployment from `web/app`, run `npx vercel link`, set `AZURE_API_ORIGIN` in the linked project's production settings, then run `npx vercel deploy --prod`. For a Git deployment, confirm the frontend sources and public replay fixtures exist in the selected branch before importing.
 
-During a market session, open `https://YOUR_VERCEL_HOST/api/upstox/status`, sign in to the gateway as `owner` and confirm `connected: true`. Open `/#/options` on the same host and verify that quotes advance. At 15:45 IST, confirm Azure reports **Stopped (deallocated)** and that the last recording and paper ledger are present on the next boot.
+During a market session, open `https://YOUR_VERCEL_HOST/api/upstox/status`, sign in to the gateway as `owner` and confirm `connected: true`. Open `/#/options` on the same host and verify that quotes advance. After the scheduled shutdown, confirm Azure reports **Stopped (deallocated)** and that the last recording and paper ledger are present on the next boot.
