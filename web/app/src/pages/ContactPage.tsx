@@ -61,7 +61,7 @@ export function ContactPage() {
           >
             {[
               { icon: Mail, label: 'Secure Email', value: 'support@studystock.com', sub: '24h SLA response time' },
-              { icon: Phone, label: 'Direct Line', value: '+91 8904435530', sub: '0900 - 1800 IST' },
+              { icon: Phone, label: 'Direct Line', value: '+91 9799956761', sub: '0900 - 1800 IST' },
               { icon: MapPin, label: 'Mainframe Location', value: 'VIT CHENNAI', sub: 'Tamil Nadu 600013' },
             ].map((info, i) => (
               <div key={i} className="p-6 rounded-3xl bg-white/[0.01] border border-white/5 hover:border-white/10 transition-colors flex items-start gap-5 group">

@@ -16,12 +16,12 @@ const isGroup = (i: NavItem): i is NavGroup => 'items' in i;
 
 const NAV: NavItem[] = [
   { label: 'Home', page: 'home' },
-  { label: 'Demo Lab', page: 'demo-lab', badge: 'Pro' },
+  { label: 'Demo Lab', page: 'demo-lab' },
   { label: 'Learn', items: [{ label: 'Options Academy (full course)', page: 'academy' }, { label: 'Candlestick & chart lessons', page: 'learner' }] },
   { label: 'Practice', items: [{ label: 'Indian market terminal', page: 'demo' }, { label: 'Commodities terminal', page: 'demo-commodities' }] },
   { label: 'Options', page: 'options' },
   { label: 'Research', page: 'research' },
-  { label: 'Stock Terminal', page: 'equity-terminal', badge: '₹5L' },
+  { label: 'Stock Terminal', page: 'equity-terminal' },
   { label: 'News', items: [{ label: 'Live market news', page: 'stock-news' }, { label: 'Trading suggestions', page: 'suggestions' }, { label: 'Economic calendar', page: 'calendar' }] },
   { label: 'About', page: 'about' },
   { label: 'Contact', page: 'contact' },
