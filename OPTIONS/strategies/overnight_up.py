@@ -16,7 +16,7 @@ Source: research/overnight.py, research/overnight_calls.py and research/capital_
 (13 Nov 2026): index history since 2008. See docs/MODEL_CARD.md.
 """
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -43,16 +43,27 @@ def _load(path):
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"trades": [], "open": {}}
 
 
+def _min_overnight_expiry(today_str: str, buffer_days: int = 2) -> str:
+    """Earliest allowed option expiry for an overnight trade: strictly past the next weekday and buffer."""
+    d = date.fromisoformat(today_str)
+    next_weekday = d + timedelta(days=1)
+    while next_weekday.weekday() >= 5:
+        next_weekday += timedelta(days=1)
+    buffered = d + timedelta(days=max(1, int(buffer_days)))
+    return max(next_weekday, buffered).isoformat()
+
+
 def _try_open(df_raw, cfg, now, now_ms, spot, day_open):
     u = cfg["underlying"]
     today = now.strftime("%Y-%m-%d")
     gain = spot / day_open - 1
     if gain * 100 <= float(cfg.get("min_day_gain_pct", 0.0)):
         return None
-    opts = df_raw.filter((pl.col("underlying") == u) & (pl.col("strike") > 0) & (pl.col("expiry") > today))
+    min_exp = _min_overnight_expiry(today, int(cfg.get("min_expiry_buffer_days", 2)))
+    opts = df_raw.filter((pl.col("underlying") == u) & (pl.col("strike") > 0) & (pl.col("expiry") > min_exp))
     if opts.is_empty():
         return None
-    expiry = opts["expiry"].min()            # must still trade tomorrow
+    expiry = opts["expiry"].min()            # strictly beyond next session so overnight never enters 0-DTE/1-DTE expiry day
     step = STEP[u]
     atm = round(spot / step) * step
     plan = [(atm - int(cfg.get("itm_strikes", 2)) * step, 1)]
@@ -151,6 +162,12 @@ def on_cycle(df_raw, now, config=None, ledger_path=LEDGER_PATH, notify=None):
         dirty = True
 
     exit_from = _minutes(cfg.get("exit_time_ist", "09:20"))
+    today_open_ms = now.replace(hour=9, minute=15, second=0, microsecond=0).timestamp() * 1000
+    today_spot = (
+        float(spot_row["ltp"])
+        if spot_row is not None and spot_row["timestamp"] >= today_open_ms and spot_row["ltp"] > 0
+        else None
+    )
     for t in ledger["trades"]:
         if t["status"] != "OPEN" or t["day"] == today:
             continue
@@ -160,12 +177,19 @@ def on_cycle(df_raw, now, config=None, ledger_path=LEDGER_PATH, notify=None):
         if minute < exit_from:
             continue
         waited = minute >= exit_from + int(cfg.get("no_quote_wait_minutes", 10))
-        got = _exit_value(t, df_raw, now_ms, spot_row["ltp"] if fresh and t["underlying"] == u else None, waited)
+        # Mandatory morning exit: after wait window (e.g. 09:30 IST), allow intrinsic settlement using
+        # any spot observed since today's 09:15 open so transient feed lag never drifts an exit into afternoon.
+        spot_for_exit = (
+            spot_row["ltp"]
+            if fresh and t["underlying"] == u
+            else (today_spot if waited and t["underlying"] == u else None)
+        )
+        got = _exit_value(t, df_raw, now_ms, spot_for_exit, waited)
         if got is None:
             continue
         value, cost, basis = got
         t.update(status="CLOSED", closed_at=now.strftime("%Y-%m-%d %H:%M:%S"), exit_price=round(value, 2), exit_charges=round(cost, 2),
-                 exit_basis=basis, spot_at_exit=spot_row["ltp"] if fresh else None,
+                 exit_basis=basis, spot_at_exit=spot_for_exit,
                  net_pnl=round((value - t["entry_price"]) * t["qty"] - t["entry_charges"] - cost, 2))
         t["return_on_premium_pct"] = round(t["net_pnl"] / (t["entry_price"] * t["qty"]) * 100, 2)
         result, dirty = "closed", True

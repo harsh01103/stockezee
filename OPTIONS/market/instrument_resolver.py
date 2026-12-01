@@ -67,7 +67,8 @@ class InstrumentResolver:
                         
                     # Convert ms to date string YYYY-MM-DD
                     expiry_date = datetime.fromtimestamp(expiry_ms / 1000.0, timezone(timedelta(hours=5, minutes=30))).date().isoformat()
-                    if item.get("weekly") is False:
+                    weekly_flag = item.get("weekly")
+                    if weekly_flag is False or (isinstance(weekly_flag, str) and weekly_flag.lower() == "false"):
                         self.monthly_expiries.setdefault(underlying, set()).add(expiry_date)
                     
                     key = f"{underlying}_{expiry_date}_{strike}_{opt_type}"
@@ -97,20 +98,39 @@ class InstrumentResolver:
         if not expiries or spot <= 0:
             return set()
         selected = {expiries[0]}
-        if expiries[0] == today and len(expiries) > 1:
-            selected.add(expiries[1])
+        next_weekday = day + timedelta(days=1)
+        while next_weekday.weekday() >= 5:
+            next_weekday += timedelta(days=1)
+        # Ensure at least one buffered expiry past the next trading session is subscribed (for expiry-day & overnight buffer)
+        min_buffered = max(next_weekday, day + timedelta(days=2)).isoformat()
+        buffered = next((e for e in expiries if e > min_buffered), None)
+        if expiries[0] == today or expiries[0] <= min_buffered:
+            if buffered:
+                selected.add(buffered)
+            elif len(expiries) > 1:
+                selected.add(expiries[1])
         monthly = None
         if symbol == "NIFTY":
             earliest = (day + timedelta(days=min_monthly_days)).isoformat()
-            monthly = min((e for e in self.monthly_expiries.get(symbol, ()) if e >= earliest), default=None)
+            tagged_monthly = {e for e in self.monthly_expiries.get(symbol, ()) if e >= earliest}
+            monthly = min(tagged_monthly, default=None)
+            if monthly is None:
+                # Fallback when `weekly: False` is missing from upstream JSON: last expiry of each calendar month >= 20th day
+                by_month = {}
+                for e in expiries:
+                    by_month.setdefault(e[:7], []).append(e)
+                inferred = [max(group) for group in by_month.values() if int(max(group)[-2:]) >= 20 and max(group) >= earliest]
+                monthly = min(inferred, default=None)
             if monthly:
                 selected.add(monthly)
         step = 50 if symbol == "NIFTY" else 100
         atm = round(spot / step) * step
         keys = set()
         for expiry in selected:
-            kinds = ("CE",) if expiry == monthly and expiry != expiries[0] else ("CE", "PE")
-            for offset in range(-each_side, each_side + 1):
+            is_far_monthly = expiry == monthly and expiry != expiries[0]
+            kinds = ("CE",) if is_far_monthly else ("CE", "PE")
+            band = max(each_side, 12) if is_far_monthly else each_side
+            for offset in range(-band, band + 1):
                 strike = float(atm + offset * step)
                 for kind in kinds:
                     key = self.lookup_table.get(f"{symbol}_{expiry}_{strike}_{kind}")

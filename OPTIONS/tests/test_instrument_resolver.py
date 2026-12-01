@@ -140,3 +140,20 @@ def test_recorder_selects_listed_monthly_call_and_next_expiry_on_expiry_day():
             resolver.lookup_table[f"NIFTY_{expiry}_25000.0_{kind}"] = f"{expiry}{kind}"
     keys = resolver.subscription_keys("NIFTY", 25000, session_date(2026, 11, 23), 12)
     assert keys == {"2026-11-23CE", "2026-11-23PE", "2026-12-01CE", "2026-12-01PE", "2026-12-29CE"}
+
+
+def test_monthly_resolver_falls_back_when_weekly_flag_missing_and_subscribes_buffered_overnight_expiry():
+    from market.instrument_resolver import InstrumentResolver
+    resolver = InstrumentResolver()
+    dates = {"2026-11-23", "2026-12-01", "2026-12-29", "2027-01-05"}
+    resolver.expiries_by_underlying["NIFTY"] = dates
+    # Intentionally leave monthly_expiries empty to simulate omitted `weekly: False` metadata
+    for expiry in dates:
+        for strike in (25000.0, 25000.0 - 10 * 50):  # include 10-strike ITM monthly call
+            for kind in ("CE", "PE"):
+                resolver.lookup_table[f"NIFTY_{expiry}_{strike}_{kind}"] = f"{expiry}_{int(strike)}_{kind}"
+
+    # Friday 2026-11-20 with small each_side=6: must subscribe buffered 2026-12-01 AND >=30d monthly 2026-12-29 at 10 ITM
+    keys = resolver.subscription_keys("NIFTY", 25000, session_date(2026, 11, 20), 6, min_monthly_days=30)
+    assert "2026-12-01_25000_CE" in keys
+    assert "2026-12-29_24500_CE" in keys

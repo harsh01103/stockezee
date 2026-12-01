@@ -281,7 +281,7 @@ class DaySimulator:
             if flatten:
                 self.close(t, "SESSION_END_FLATTEN (15:20 IST)")
             elif q["ltp"] <= idea["stop"]:
-                self.close(t, "Hit Trailing Stop")
+                self.close(t, "Hit Stop Loss")
             elif idea.get("target2") and q["ltp"] >= idea["target2"]:
                 self.close(t, "Hit Target 2")
 

@@ -2536,29 +2536,31 @@ def build_trade_idea(row, gen_dt, df_latest=None, df_raw=None):
     stop_dist = max(min_stop, min(stop_dist, max_stop))
     
     if current_regime == "CHOPPY_MEAN_REVERSION":
-        # Ultra-fast breakeven lock for choppy scalps (0.25R trigger -> lock breakeven +0.5)
+        # Ultra-fast breakeven + fee buffer lock for choppy scalps (0.25R trigger)
+        fee_buf = round(max(0.5, entry * 0.005), 2)
         if action == "BUY":
             direction = "LONG_CE" if option_type == "CE" else "LONG_PE"
             stop = round(entry - stop_dist, 2)
             trail_trigger = round(entry + stop_dist * 0.25, 2)
-            trail_target_price = round(entry + 0.5, 2)
+            trail_target_price = round(entry + fee_buf, 2)
         else:
             direction = "SHORT_CE" if option_type == "CE" else "SHORT_PE"
             stop = round(entry + stop_dist, 2)
             trail_trigger = round(entry - stop_dist * 0.25, 2)
-            trail_target_price = round(entry - 0.5, 2)
+            trail_target_price = round(max(0.05, entry - fee_buf), 2)
     else:
-        # Trending regime: Fractional 0.4R trigger to halve risk (-0.5R)
+        # Trending regime: lock breakeven + fee buffer once +0.4R favorable excursion triggers
+        fee_buf = round(max(0.5, entry * 0.005), 2)
         if action == "BUY":
             direction = "LONG_CE" if option_type == "CE" else "LONG_PE"
             stop = round(entry - stop_dist, 2)
             trail_trigger = round(entry + stop_dist * 0.4, 2)
-            trail_target_price = round(entry - stop_dist * 0.5, 2)
+            trail_target_price = round(entry + fee_buf, 2)
         else:
             direction = "SHORT_CE" if option_type == "CE" else "SHORT_PE"
             stop = round(entry + stop_dist, 2)
             trail_trigger = round(entry - stop_dist * 0.4, 2)
-            trail_target_price = round(entry + stop_dist * 0.5, 2)
+            trail_target_price = round(max(0.05, entry - fee_buf), 2)
         
     target1 = round(entry + stop_dist * tp_mult_1, 2) if action == "BUY" else 0.05
     target2 = round(entry + stop_dist * tp_mult_2, 2) if action == "BUY" else 0.05
@@ -2613,31 +2615,13 @@ def build_trade_idea(row, gen_dt, df_latest=None, df_raw=None):
         return None
 
     quantity = max_lots * lot
-    
-    # ── HARD SCALPING LOGIC INTEGRATION ──
-    # User requested: "cap the losses never the profit"
-    # We set target points to an unreachable number to ensure we never exit on a hard take-profit,
-    # relying entirely on the dynamic trailing stop and EOD exits to let winners run.
-    target_points = 50000.0
-    
-    # Override target
-    if action == "BUY":
-        target1 = round(entry + target_points, 2)
-    else:
-        target1 = round(entry - target_points, 2)
-    
-    log.info("QUANTITY_SIZED: %s %s %s | Risk_Cap=₹%d | Stop_Dist=%.2f | Lots=%d | Target_Pts=%.2f",
-             underlying, strike_val, option_type, SCALP_STOP_RS, stop_dist, max_lots, target_points)
-    
+
+    log.info("QUANTITY_SIZED: %s %s %s | Risk_Cap=₹%d | Stop_Dist=%.2f | Lots=%d | T1=%.2f | T2=%.2f",
+             underlying, strike_val, option_type, SCALP_STOP_RS, stop_dist, max_lots, target1, target2)
+
     # ── TELEMETRY-DRIVEN PENALTIES (Removed as per PLAN_MERGED) ──
     size_mult = 1.0
     effective_confidence = confidence
-    
-    # Trail target: Halve the risk (move stop to 50% of original distance) to reduce leakage without whipsaw
-    if action == "BUY":
-        trail_target_price = round(entry - stop_dist * 0.5, 2)
-    else:
-        trail_target_price = round(entry + stop_dist * 0.5, 2)
     
     # Time-bound fields
     win_start, win_end, win_sec = compute_entry_window(confidence, gen_dt)
@@ -3025,18 +3009,17 @@ def update_signal_lifecycle(df_raw, df_scored=None):
                 log.info("EXPIRED: %s %s %s", sig["underlying"], sig["strike"], sig["option_type"])
                 continue
                 
-        # 1c. HARD EOD MARKET CLOSE FORCE EXIT (3:37 PM IST)
-        # Guarantees zero trades left open past the 3:40 PM F&O market close
-        if now.hour == 15 and now.minute >= 37:
+        # 1c. HARD EOD MARKET CLOSE FORCE EXIT (15:20 IST, matching paper executor flatten)
+        if (now.hour, now.minute) >= (15, 20):
             if sig["status"] in ("LIVE", "TRIGGERED"):
                 sig["status"] = "CLOSED"
                 exit_p = sig.get("last_seen_price", sig["entry"])
                 sig["exit_price"] = exit_p
                 sig["closed_at"] = now_str
                 archive_signal(sig)
-                sync_close_to_backend(sig, exit_p, "Engine EOD Exit")
+                sync_close_to_backend(sig, exit_p, "SESSION_END_FLATTEN (15:20 IST)")
                 status_changes["closed"] += 1
-                log.warning("CAS_EOD_FORCED_EXIT: Closing %s %s %s @ Rs.%.2f before 15:40 F&O close", 
+                log.warning("CAS_EOD_FORCED_EXIT: Closing %s %s %s @ Rs.%.2f at 15:20 IST EOD flatten",
                             sig["underlying"], sig["strike"], sig["option_type"], exit_p)
                 continue
         
@@ -3115,30 +3098,31 @@ def update_signal_lifecycle(df_raw, df_scored=None):
             overrides = get_trail_overrides()
             is_tight = overrides.get(sig.get("id")) == "tight"
             
+            be_fee_buf = round(max(0.5, trigger_price * 0.005), 2)
             if action == "BUY":
                 if is_tight:
                     # Move stop to breakeven immediately, or tightly trail peak
-                    trail_stop = max(trail_stop, trigger_price, peak - current_risk * 0.2)
+                    trail_stop = max(trail_stop, trigger_price + be_fee_buf, peak - current_risk * 0.2)
                     
-                # Lock breakeven as soon as peak reaches breakeven trigger
+                # Lock breakeven + fee buffer as soon as peak reaches breakeven trigger
                 if peak >= trigger_price + be_trigger:
-                    trail_stop = max(trail_stop, trigger_price)
+                    trail_stop = max(trail_stop, trigger_price + be_fee_buf)
                 
-                # Dynamic peak trailing: past 0.5R, trail 0.4R behind peak to lock 60% of peak gains!
+                # Dynamic peak trailing: past 0.5R, trail 0.4R behind peak (still floored at breakeven + buffer)
                 if current_regime == "CHOPPY_MEAN_REVERSION" and peak >= trigger_price + current_risk * 0.5:
-                    trail_stop = max(trail_stop, peak - current_risk * 0.4)
+                    trail_stop = max(trail_stop, trigger_price + be_fee_buf, peak - current_risk * 0.4)
                 elif peak >= trigger_price + current_risk * 1.2:
-                    trail_stop = max(trail_stop, peak - current_risk * 0.8)
+                    trail_stop = max(trail_stop, trigger_price + be_fee_buf, peak - current_risk * 0.8)
             else:
                 if is_tight:
-                    trail_stop = min(trail_stop, trigger_price, peak + current_risk * 0.2)
+                    trail_stop = min(trail_stop, max(0.05, trigger_price - be_fee_buf), peak + current_risk * 0.2)
                     
                 if peak <= trigger_price - be_trigger:
-                    trail_stop = min(trail_stop, trigger_price)
+                    trail_stop = min(trail_stop, max(0.05, trigger_price - be_fee_buf))
                 if current_regime == "CHOPPY_MEAN_REVERSION" and peak <= trigger_price - current_risk * 0.5:
-                    trail_stop = min(trail_stop, peak + current_risk * 0.4)
+                    trail_stop = min(trail_stop, max(0.05, trigger_price - be_fee_buf), peak + current_risk * 0.4)
                 elif peak <= trigger_price - current_risk * 1.2:
-                    trail_stop = min(trail_stop, peak + current_risk * 0.8)
+                    trail_stop = min(trail_stop, max(0.05, trigger_price - be_fee_buf), peak + current_risk * 0.8)
                     
             # PnL Calculation helper
             def calc_pnl(exit_price):
@@ -3155,12 +3139,13 @@ def update_signal_lifecycle(df_raw, df_scored=None):
 
             # Hit stop
             if is_stopped:
+                trailed = (trail_stop > stop) if action == "BUY" else (trail_stop < stop)
                 sig["status"] = "CLOSED"
                 sig["closed_at"] = now_str
                 sig["exit_price"] = ltp
                 sig["pnl_pct"], sig["pnl"] = calc_pnl(ltp)
                 archive_signal(sig)
-                sync_close_to_backend(sig, ltp, "Engine Stop")
+                sync_close_to_backend(sig, ltp, "Hit Trailing Stop" if trailed else "Hit Stop Loss")
                 status_changes["closed"] += 1
                 log.info("CLOSED (stop): %s %s %s @ Rs.%.2f pnl=%.2f%%",
                          sig["underlying"], sig["strike"], sig["option_type"], ltp, sig["pnl_pct"])

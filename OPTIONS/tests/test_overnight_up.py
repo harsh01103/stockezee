@@ -110,3 +110,34 @@ def test_spread_gain_is_capped_by_the_width(tmp_path):
     ou.on_cycle(_ticks(_at(15, "09:20"), 25000, call=1001.0, short=802.0), _at(15, "09:20"), SPREAD, ledger)
     trade = json.loads(ledger.read_text())["trades"][0]
     assert 0 < trade["net_pnl"] < (200 - 140) * 65                                   # width 200 less the premium paid
+
+
+def test_overnight_expiry_buffer_skips_next_session_expiry_on_friday(tmp_path):
+    """Friday 2026-11-20 must NOT buy Monday 2026-11-23 expiry; picks next buffered expiry 2026-12-01."""
+    ledger = tmp_path / "ledger.json"
+    fri_open = datetime(2026, 11, 20, 9, 16, 30)
+    fri_close = datetime(2026, 11, 20, 15, 24, 30)
+    expiries = ("2026-11-23", "2026-12-01")
+    ou.on_cycle(_ticks(fri_open, 24000, expiries=expiries), fri_open, CFG, ledger)
+    assert ou.on_cycle(_ticks(fri_close, 24100, expiries=expiries), fri_close, CFG, ledger) == "opened"
+    trade = json.loads(ledger.read_text())["trades"][0]
+    assert trade["expiry"] == "2026-12-01"
+
+
+def test_overnight_expiry_buffer_skips_trade_if_only_next_session_expiry_listed(tmp_path):
+    ledger = tmp_path / "ledger.json"
+    fri_open = datetime(2026, 11, 20, 9, 16, 30)
+    fri_close = datetime(2026, 11, 20, 15, 24, 30)
+    ou.on_cycle(_ticks(fri_open, 24000, expiries=("2026-11-23",)), fri_open, CFG, ledger)
+    assert ou.on_cycle(_ticks(fri_close, 24100, expiries=("2026-11-23",)), fri_close, CFG, ledger) is None
+
+
+def test_mandatory_morning_exit_closes_at_0930_even_when_spot_tick_is_older_than_3min(tmp_path):
+    ledger = tmp_path / "ledger.json"
+    ou.on_cycle(_ticks(_at(14, "09:16"), 24000), _at(14, "09:16"), CFG, ledger)
+    ou.on_cycle(_ticks(_at(14, "15:24"), 24100), _at(14, "15:24"), CFG, ledger)
+    # Morning spot tick arrived at 09:24 (> 180s before 09:30), option quote missing
+    stale_morning_spot = _ticks(_at(15, "09:24"), 24350, expiries=())
+    assert ou.on_cycle(stale_morning_spot, _at(15, "09:30"), CFG, ledger) == "closed"
+    trade = json.loads(ledger.read_text())["trades"][0]
+    assert trade["status"] == "CLOSED" and trade["spot_at_exit"] == 24350.0

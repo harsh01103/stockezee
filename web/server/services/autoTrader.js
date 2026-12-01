@@ -51,10 +51,14 @@ export function initAutoTrader(instruments, tokenProvider) {
       if (trade.status === "OPEN" && trade.notes && trade.notes.includes("[AUTO-TRADE]")) {
         const match = trade.notes.match(/Target:\s*([\d.]+),\s*SL:\s*([\d.]+)/);
         if (match) {
+          const parsedStop = parseFloat(match[2]);
           activeSignalMeta.set(trade.id, {
+            entryPrice: trade.entryPrice,
             target: parseFloat(match[1]),
             target2: trade.metadata?.target2 ?? null,
-            stopLoss: parseFloat(match[2]),
+            stopLoss: parsedStop,
+            initialStopLoss: parsedStop,
+            hasTrailed: false,
             trailTrigger: trade.metadata?.features?.trail_trigger ?? null,
             trailTargetPrice: trade.metadata?.features?.trail_target_price ?? null,
             highestSeen: trade.entryPrice,
@@ -171,11 +175,32 @@ function tradeExitPrice(trade, chainLtps) {
   return exitFill(trade.action, legQuote(strikeData, trade.side), hedgeStrike ? legQuote(ltpMap[hedgeStrike], trade.side) : null);
 }
 
-async function flattenOpenTrades(openTrades) {
+export function computeBuyTrailStop(entryPrice, meta) {
+  if (!(entryPrice > 0) || !meta) return null;
+  const initSl = Number.isFinite(meta.initialStopLoss) ? meta.initialStopLoss : (meta.stopLoss ?? entryPrice * 0.92);
+  const risk = Math.max(0.5, entryPrice - initSl);
+  const trigger = meta.trailTrigger && meta.trailTrigger > entryPrice
+    ? meta.trailTrigger
+    : Number((entryPrice + risk * 0.4).toFixed(2));
+  if (!(meta.highestSeen >= trigger)) return null;
+
+  // Floor at entry + ~0.5% fee buffer so a BUY trailing stop never locks an automatic loss.
+  const minProfitFloor = Number((entryPrice * 1.005 + 0.5).toFixed(2));
+  const safeTargetFloor = meta.trailTargetPrice && meta.trailTargetPrice >= minProfitFloor
+    ? meta.trailTargetPrice
+    : minProfitFloor;
+  const peakProtect = Number((entryPrice + (meta.highestSeen - entryPrice) * 0.65).toFixed(2));
+  return Number(Math.max(safeTargetFloor, peakProtect).toFixed(2));
+}
+
+async function flattenOpenTrades(openTrades, { useLastSeenFallback = false } = {}) {
   const chainIds = new Set(openTrades.map(t => `${t.underlying}|${t.expiry}`));
   const chainLtps = await fetchChainQuotes(chainIds);
   for (const t of openTrades) {
-    const price = tradeExitPrice(t, chainLtps);
+    let price = tradeExitPrice(t, chainLtps);
+    if (price === null && useLastSeenFallback) {
+      price = tradeExitFillCache.get(t.id)?.price ?? tradeLtpCache.get(t.id) ?? null;
+    }
     if (price === null) {
       if (!flattenWarned.has(t.id)) {
         console.error(`[AutoTrader] SESSION_END_FLATTEN: no live price for ${t.contractSymbol}. Position stays open.`);
@@ -187,6 +212,7 @@ async function flattenOpenTrades(openTrades) {
       console.warn(`[AutoTrader] SESSION_END_FLATTEN: Closing ${t.contractSymbol} at ${price}`);
       closeTrade(t.id, price, { exitReason: "SESSION_END_FLATTEN (15:20 IST)" });
       activeSignalMeta.delete(t.id);
+      enteredContracts.delete(t.contractSymbol);
     } catch (e) {
       console.error(`[AutoTrader] SESSION_END_FLATTEN failed for ${t.contractSymbol}:`, e.message);
     }
@@ -247,20 +273,19 @@ async function pollSignals() {
   
   // SESSION_END_FLATTEN (15:20 IST)
   const istDate = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+  const day = istDate.getDay();
   const h = istDate.getHours();
   const m = istDate.getMinutes();
-  
-  if (h > 15 || (h === 15 && m >= 20)) {
+
+  if (day !== 0 && day !== 6 && (h > 15 || (h === 15 && m >= 20)) && (h < 15 || (h === 15 && m <= 45))) {
     if (pendingSignals.length > 0) {
         console.warn(`[AutoTrader] SESSION_END_FLATTEN: Canceling ${pendingSignals.length} pending signals.`);
         pendingSignals.length = 0;
     }
-    // After the close nothing can be filled. A leftover position is handled at the next open.
-    if (isMarketOpen()) {
-      const stillOpen = getLedgerState().trades.filter(t => t.status === "OPEN");
-      if (stillOpen.length > 0) await flattenOpenTrades(stillOpen);
+    const stillOpen = getLedgerState().trades.filter(t => t.status === "OPEN");
+    if (stillOpen.length > 0 && (isMarketOpen() || h === 15)) {
+      await flattenOpenTrades(stillOpen, { useLastSeenFallback: h > 15 || m >= 25 });
     }
-    // Prevent further polling actions after 15:20
     return;
   }
 
@@ -545,9 +570,12 @@ async function pollSignals() {
         
         if (newTrade) {
           activeSignalMeta.set(newTrade.id, {
+            entryPrice: fillPrice,
             target: signal.target1,
             target2: signal.target2,
             stopLoss: signal.stopLoss,
+            initialStopLoss: signal.stopLoss,
+            hasTrailed: false,
             stopLimitPrice: signal.stopLimitPrice,
             stopBreachTime: null,
             trailTrigger: signal.trail_trigger || signal.features?.trail_trigger || null,
@@ -625,8 +653,11 @@ async function pollSignals() {
     // A leftover auto-trade must still be closed even if its tracking data was lost.
     const isSell = trade.action === "SELL";
     const meta = activeSignalMeta.get(trade.id) ?? (isCarriedOver(trade, istDateString()) ? {
+      entryPrice: trade.entryPrice,
       target: isSell ? -Infinity : Infinity,
       stopLoss: isSell ? Infinity : 0,
+      initialStopLoss: isSell ? Infinity : 0,
+      hasTrailed: false,
       highestSeen: trade.entryPrice,
       lowestSeen: trade.entryPrice,
       entryTime: new Date(trade.timestamp).getTime()
@@ -670,9 +701,10 @@ async function pollSignals() {
     if (trade.action === "SELL") {
         // Selling logic: lower prices are better
         if (meta.trailTrigger && livePrice <= meta.trailTrigger) {
-            if (meta.stopLoss > meta.trailTargetPrice) {
+            if (meta.trailTargetPrice && meta.stopLoss > meta.trailTargetPrice) {
                 console.log(`[AutoTrader] Trail trigger hit! Moving SL from ${meta.stopLoss} to ${meta.trailTargetPrice}`);
                 meta.stopLoss = meta.trailTargetPrice;
+                meta.hasTrailed = true;
                 meta.trailTrigger = null;
             }
         }
@@ -685,14 +717,14 @@ async function pollSignals() {
             // Check if we can execute at limit (live price is equal or better than stop_limit)
             // For sell, limit execution means buying back at a price <= stopLimitPrice
             if (livePrice <= meta.stopLimitPrice) {
-                exitReason = "Hit Stop Limit (Filled)";
+                exitReason = meta.hasTrailed ? "Hit Trailing Stop" : "Hit Stop Limit (Filled)";
             } else if (Date.now() - meta.stopBreachTime > 5000) {
                 if (currentSpreadPct > 0.05) {
                     console.warn(`[AutoTrader] Dynamic Spread Throttle! Market order blocked on ${trade.contractSymbol} due to ${Math.round(currentSpreadPct*100)}% bid-ask spread.`);
                     // Skip fallback, wait for spread to tighten
                 } else {
                     console.warn(`[AutoTrader] 5-second Stop-Limit timeout on ${trade.contractSymbol}. Executing MARKET fallback due to slippage vacuum.`);
-                    exitReason = "Hit Stop Loss (Market Fallback)";
+                    exitReason = meta.hasTrailed ? "Hit Trailing Stop" : "Hit Stop Loss (Market Fallback)";
                 }
             }
         }
@@ -701,39 +733,29 @@ async function pollSignals() {
         else meta.stopBreachTime = null; // reset if price recovers
     } else {
         // Buying logic: higher prices are better
-        
-        // CONTINUOUS TRAILING STOP: ratchet stop upward as price makes new highs
-        // Phase 1: Before trail trigger — use fixed stop loss
-        // Phase 2: After trail trigger — stop continuously follows 5% below peak
         if (livePrice > meta.highestSeen) {
             meta.highestSeen = livePrice;
         }
         
-        if (meta.trailTrigger && livePrice >= meta.trailTrigger) {
-            // Trail is active — continuously update stop to track peak
-            const trailPct = 0.05; // 5% below peak
-            const trailedStop = parseFloat((meta.highestSeen * (1 - trailPct)).toFixed(2));
-            
-            // Only ratchet UP, and throttle API modification (require at least 2 points movement)
-            // This prevents spamming the Upstox API with 0.05 paisa modifications
-            if (trailedStop >= meta.stopLoss + 2.0) {
-                console.log(`[AutoTrader] Trail ratchet: SL ${meta.stopLoss} → ${trailedStop} (peak=${meta.highestSeen})`);
-                meta.stopLoss = trailedStop;
-                
-                // Fire Order Modification to Upstox
-                const slLimit = parseFloat((trailedStop * 0.95).toFixed(2));
-                console.log(`[BROKER API] Modifying HARD STOP-LOSS LIMIT (SL-L) to Upstox exchange server for trade ${trade.id}`);
-                console.log(`[BROKER API]   -> Symbol: ${trade.contractSymbol}, New Trigger: ${trailedStop}, New Limit: ${slLimit}`);
-            }
+        const entryPx = meta.entryPrice ?? trade.entryPrice;
+        const trailedStop = computeBuyTrailStop(entryPx, meta);
+        if (trailedStop !== null && trailedStop > meta.stopLoss && trailedStop >= meta.stopLoss + 0.5) {
+            console.log(`[AutoTrader] Trail ratchet: SL ${meta.stopLoss} → ${trailedStop} (peak=${meta.highestSeen})`);
+            meta.stopLoss = trailedStop;
+            meta.hasTrailed = true;
+
+            const slLimit = parseFloat((trailedStop * 0.95).toFixed(2));
+            console.log(`[BROKER API] Modifying HARD STOP-LOSS LIMIT (SL-L) to Upstox exchange server for trade ${trade.id}`);
+            console.log(`[BROKER API]   -> Symbol: ${trade.contractSymbol}, New Trigger: ${trailedStop}, New Limit: ${slLimit}`);
         }
         
         if (isExpiry && isLate) exitReason = "Expiry Auto-Squareoff";
         else if (livePrice <= meta.stopLoss) {
-            // TIME-DELAYED TRAILING STOP (1.5s filter against flash crashes)
+            // TIME-DELAYED STOP (1.5s filter against flash crashes)
             if (!meta.stopBreachTime) {
                 meta.stopBreachTime = Date.now();
             } else if (Date.now() - meta.stopBreachTime > 1500) {
-                exitReason = "Hit Trailing Stop";
+                exitReason = meta.hasTrailed ? "Hit Trailing Stop" : "Hit Stop Loss";
             }
         }
         else if (livePrice >= meta.target) exitReason = "Hit Target 1";
