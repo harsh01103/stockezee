@@ -83,7 +83,7 @@ export function HomePage({ onPageChange }: HomePageProps) {
           </motion.p>
           <motion.div variants={fade} className="mt-8 flex flex-wrap gap-3">
             <button className="btn-primary !px-6 !py-3 text-base" onClick={() => onPageChange('demo-lab')} data-testid="cta-demo">Open the Demo Lab <ArrowRight className="h-4 w-4" /></button>
-            <button className="btn-ghost !px-6 !py-3 text-base" onClick={() => onPageChange('learner')}><BookOpen className="h-4 w-4" /> Browse lessons</button>
+            <button className="btn-ghost !px-6 !py-3 text-base" onClick={() => onPageChange('academy')}><BookOpen className="h-4 w-4" /> Browse lessons</button>
           </motion.div>
           <motion.dl variants={fade} className="mt-10 grid max-w-lg grid-cols-3 gap-6">
             {[[String(REPLAY.length), 'recorded 1-min candles'], [String(REPLAY.strikes.length * 2), 'priced contracts'], ['₹5 lakh', 'virtual capital']].map(([v, k]) => (
@@ -121,7 +121,7 @@ export function HomePage({ onPageChange }: HomePageProps) {
       <section className="mx-auto max-w-[1280px] px-4 py-14 sm:px-6" aria-labelledby="pro-h">
         <div className="max-w-2xl"><div className="eyebrow">Ready for more</div><h2 id="pro-h" className="mt-2 text-3xl font-bold tracking-tight text-white">Professional tools, when you want them</h2><p className="mt-2 text-sm text-white/55">The full terminal connects to a broker feed for live data. Everything above works without it.</p></div>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {([['Options terminal', 'Live option chain, charts, positions and a paper ledger.', 'options', LineChart], ['Research', 'Screeners, swing setups and annotated charts.', 'research', Target], ['Market news', 'Live headlines, suggestions and the economic calendar.', 'stock-news', BookOpen]] as const).map(([t, d, p, Icon]) => (
+          {([['Options terminal', 'Live option chain, charts, positions and a paper ledger.', 'options', LineChart], ['Research', 'Screeners, swing setups and annotated charts.', 'research', Target], ['Market news', 'Live market headlines and breaking financial news.', 'stock-news', BookOpen]] as const).map(([t, d, p, Icon]) => (
             <button key={t} onClick={() => onPageChange(p)} className="panel flex items-start gap-4 p-5 text-left transition-colors hover:border-white/20">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-white/80"><Icon className="h-5 w-5" /></span>
               <span><span className="flex items-center gap-1.5 text-base font-semibold text-white">{t} <ArrowRight className="h-4 w-4 text-white/40" /></span><span className="mt-1 block text-sm text-white/55">{d}</span></span>

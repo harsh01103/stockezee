@@ -214,7 +214,7 @@ function issueCode(rec: LocalUserRecord, purpose: 'verify' | 'reset') {
   }
   const value = randomCode();
   rec.code = { value, expires: now + CODE_TTL_MS, sentAt: now, purpose };
-  deliver({ to: rec.email, code: value, sentAt: now, purpose, subject: purpose === 'verify' ? 'Verify your Study Stock email' : 'Reset your Study Stock password' });
+  deliver({ to: rec.email, code: value, sentAt: now, purpose, subject: purpose === 'verify' ? 'Verify your StockEzee email' : 'Reset your StockEzee password' });
 }
 
 function checkCode(rec: LocalUserRecord, code: string, purpose: 'verify' | 'reset') {

@@ -64,7 +64,7 @@ function BrandPanel() {
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-[0_0_24px_rgba(45,212,160,0.4)]">
             <TrendingUp className="h-5 w-5 text-[#04130b]" strokeWidth={2.6} />
           </span>
-          <span className="text-lg font-bold tracking-tight text-white">Study Stock</span>
+          <span className="text-lg font-bold tracking-tight text-white">StockEzee</span>
         </div>
         <div className="mt-auto max-w-md pb-[30vh]">
           <div className="chip !border-emerald-400/30 !bg-emerald-400/10 !text-emerald-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" /> Recorded NIFTY options session</div>
@@ -408,7 +408,7 @@ export function AuthScreen({ initialView = 'login' }: { initialView?: AuthView }
         <div className="relative w-full max-w-[420px]">
           <div className="mb-8 flex items-center gap-2.5 lg:hidden">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-emerald-600"><TrendingUp className="h-[18px] w-[18px] text-[#04130b]" strokeWidth={2.6} /></span>
-            <span className="text-[1.0625rem] font-bold tracking-tight text-white">Study Stock</span>
+            <span className="text-[1.0625rem] font-bold tracking-tight text-white">StockEzee</span>
           </div>
 
           {(view === 'signup' || view === 'verify') && <Steps at={view === 'signup' ? 0 : 1} />}
@@ -552,7 +552,7 @@ export function AuthScreen({ initialView = 'login' }: { initialView?: AuthView }
               </div>
 
               <div className="mt-8 border-t border-white/[0.07] pt-5 text-center text-sm text-white/50">
-                {view === 'login' && <>New to Study Stock? <button type="button" className="font-semibold text-white hover:text-emerald-300" onClick={() => go('signup')} data-testid="to-signup">Create an account</button></>}
+                {view === 'login' && <>New to StockEzee? <button type="button" className="font-semibold text-white hover:text-emerald-300" onClick={() => go('signup')} data-testid="to-signup">Create an account</button></>}
                 {view === 'signup' && <>Already have an account? <button type="button" className="font-semibold text-white hover:text-emerald-300" onClick={() => go('login')} data-testid="to-login">Log in</button></>}
                 {(view === 'verify' || view === 'forgot' || view === 'reset' || view === 'recovery') && (
                   <button type="button" className="inline-flex items-center gap-1.5 font-semibold text-white/70 hover:text-white" onClick={() => { clearRecovery(); go(view === 'verify' ? 'signup' : 'login'); }}>

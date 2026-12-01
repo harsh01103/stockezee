@@ -181,9 +181,9 @@ export function AboutPage({ onPageChange }: AboutPageProps) {
               <div className="w-8 h-8 bg-white rounded-lg flex items-center justify-center">
                 <TrendingUp className="w-5 h-5 text-black" />
               </div>
-              <span className="text-xl font-bold text-white">Study Stock</span>
+              <span className="text-xl font-bold text-white">StockEzee</span>
             </div>
-            <p className="text-xs text-white/20 uppercase tracking-widest font-bold">© {new Date().getFullYear()} Study Stock Quant Infrastructure. All rights reserved.</p>
+            <p className="text-xs text-white/20 uppercase tracking-widest font-bold">© {new Date().getFullYear()} StockEzee Quant Infrastructure. All rights reserved.</p>
           </div>
         </footer>
       </div>

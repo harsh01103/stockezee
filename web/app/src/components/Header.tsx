@@ -17,12 +17,12 @@ const isGroup = (i: NavItem): i is NavGroup => 'items' in i;
 const NAV: NavItem[] = [
   { label: 'Home', page: 'home' },
   { label: 'Demo Lab', page: 'demo-lab' },
-  { label: 'Learn', items: [{ label: 'Options Academy (full course)', page: 'academy' }, { label: 'Candlestick & chart lessons', page: 'learner' }] },
+  { label: 'Learn', items: [{ label: 'Options Academy (full course)', page: 'academy' }] },
   { label: 'Practice', items: [{ label: 'Indian market terminal', page: 'demo' }, { label: 'Commodities terminal', page: 'demo-commodities' }] },
   { label: 'Options', page: 'options' },
   { label: 'Research', page: 'research' },
   { label: 'Stock Terminal', page: 'equity-terminal' },
-  { label: 'News', items: [{ label: 'Live market news', page: 'stock-news' }, { label: 'Trading suggestions', page: 'suggestions' }, { label: 'Economic calendar', page: 'calendar' }] },
+  { label: 'News', items: [{ label: 'Live market news', page: 'stock-news' }] },
   { label: 'About', page: 'about' },
   { label: 'Contact', page: 'contact' },
 ];
@@ -41,11 +41,11 @@ export function Header({ currentPage, onPageChange }: HeaderProps) {
   return (
     <header className="fixed inset-x-0 top-0 z-50 border-b border-white/[0.07] bg-[#0b0e14]/85 backdrop-blur-xl" data-testid="site-header">
       <div className="mx-auto flex h-16 max-w-[1500px] items-center justify-between gap-4 px-4 sm:px-6">
-        <button onClick={() => go('home')} className="flex items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60" aria-label="Study Stock home">
+        <button onClick={() => go('home')} className="flex items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60" aria-label="StockEzee home">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-[0_0_18px_rgba(45,212,160,0.35)]">
             <TrendingUp className="h-[18px] w-[18px] text-[#04130b]" strokeWidth={2.6} />
           </span>
-          <span className="text-[1.0625rem] font-bold tracking-tight text-white">Study&nbsp;Stock</span>
+          <span className="text-[1.0625rem] font-bold tracking-tight text-white">StockEzee</span>
         </button>
 
         <nav className="hidden items-center gap-0.5 lg:flex" aria-label="Main">

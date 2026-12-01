@@ -35,8 +35,8 @@ test.describe('main pages', () => {
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /Demo Lab/ }).click();
     await expect(page).toHaveURL(/#\/demo-lab$/);
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Learn' }).hover();
-    await page.getByRole('menuitem', { name: /Candlestick/ }).click();
-    await expect(page).toHaveURL(/#\/learner$/);
+    await page.getByRole('menuitem', { name: /Options Academy/ }).click();
+    await expect(page).toHaveURL(/#\/academy$/);
     await page.goBack();
     await expect(page.getByTestId('demo-lab')).toBeVisible();
   });
