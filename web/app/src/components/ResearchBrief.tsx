@@ -31,9 +31,9 @@ export function ResearchBrief() {
     const {data:brief,error}=useResearchFeed<Brief>('/api/research/brief/'+encodeURIComponent(query),300000);
     const select=(ticker:string)=>{setInput(ticker);setQuery(ticker);setView('Stock research');setPanel('Trade setup');};
     const buttons=(names:string[],active:string,choose:(s:string)=>void)=><div className="my-4 flex flex-wrap gap-2">{names.map(n=><button key={n} aria-pressed={active===n} onClick={()=>choose(n)} className={'rounded-lg border px-4 py-2 text-sm font-semibold '+(active===n?'border-cyan-600 bg-cyan-950 text-cyan-200':'border-slate-800 text-slate-400 hover:text-white')}>{n}</button>)}</div>;
-    return <>{buttons(['Pre-Market Top 10','Dynamic Live (1m)','Stock research','Model picks','Exchange board'],view,setView)}
+    return <>{buttons(['Pre-Market Top 10','Dynamic Live (30m)','Stock research','Model picks','Exchange board'],view,setView)}
     {view==='Pre-Market Top 10'?<ResearchModelsPanel mode="premarket" onSelectBrief={select}/>:
-    view==='Dynamic Live (1m)'?<ResearchModelsPanel mode="dynamic" onSelectBrief={select}/>:
+    view==='Dynamic Live (30m)'?<ResearchModelsPanel mode="dynamic" onSelectBrief={select}/>:
     view==='Exchange board'?<EquityMarket onSelect={select}/>:view==='Model picks'?<EquityPicks onSelect={select}/>:
     <section aria-labelledby="price-research-title" className="mb-6 rounded-2xl border border-slate-800 bg-[#0a0a0a] p-5">
         <h2 id="price-research-title" className="text-lg font-bold text-white">Price research</h2>

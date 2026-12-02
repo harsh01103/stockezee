@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useAuth } from "@/context/AuthProvider";
-import { OWNER_EMAIL } from "@/features/auth/authService";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { OptionsSearch } from "@/features/options/components/OptionsSearch";
 import { OptionsChainTable } from "@/features/options/components/OptionsChainTable";
@@ -11,7 +10,7 @@ import { OptionChartModal } from "@/features/options/components/OptionChartModal
 import { OptionsWatchlistPanel } from "@/features/options/components/OptionsWatchlistPanel";
 import { OptionsOrderModal } from "@/features/options/components/OptionsOrderModal";
 import { LedgerSections } from "@/features/options/components/LedgerSections";
-import { optionsApi } from "@/features/options/services/optionsApi";
+import { OptionsApiError, optionsApi } from "@/features/options/services/optionsApi";
 import { optionsPersistence } from "@/features/options/services/optionsPersistence";
 import type { LtpRow } from "@/features/options/services/optionsApi";
 import type {
@@ -111,7 +110,7 @@ function mergeChainLtp(
 }
 
 export function OptionsPage() {
-  const { user, isOwner } = useAuth();
+  const { user, isOwner, requestOwnerLogin } = useAuth();
   const [activeTab, setActiveTab] = useState("chain");
   const [selectedUnderlying, setSelectedUnderlying] = useState<OptionUnderlying | null>(DEFAULT_UNDERLYING);
   const [selectedExpiry, setSelectedExpiry] = useState<string>("");
@@ -165,15 +164,6 @@ export function OptionsPage() {
         setUpstoxStatus({ connected: false, authMode: "none", message: "Unable to check Upstox status." });
       });
 
-    optionsApi
-      .search("NIFTY")
-      .then((items) => {
-        if (!active || items.length === 0) return;
-        setSelectedUnderlying(items[0]);
-      })
-      .catch(() => {
-        if (!active) return;
-      });
     return () => {
       active = false;
     };
@@ -216,56 +206,49 @@ export function OptionsPage() {
 
   useEffect(() => {
     hasLoadedChain.current = false;
-    hasLoadedDashboard.current = false;
     hasLoadedAnalytics.current = false;
     hasLoadedChart.current = false;
-    setLoadingDashboard(true);
     setLoadingChain(true);
     setLoadingAnalytics(true);
     setLoadingChart(true);
   }, [selectedUnderlying, selectedExpiry]);
 
   useEffect(() => {
-    if (!selectedUnderlying) return;
     let active = true;
     let retryTimer: number | undefined;
-
-    if (!hasLoadedDashboard.current) {
-      setLoadingDashboard(true);
-    }
-    setErrorDashboard(null);
-
-    optionsApi
-      .getDashboard(symbol, selectedExpiry || undefined)
-      .then((data) => {
+    let retryDelay = 6000;
+    async function loadDashboard() {
+      if (!hasLoadedDashboard.current) setLoadingDashboard(true);
+      try {
+        const data = await optionsApi.getDashboard(symbol);
         if (!active) return;
         setDashboard(data);
+        setErrorDashboard(null);
         hasLoadedDashboard.current = true;
-        if (!selectedExpiry || !data.expiries.includes(selectedExpiry)) {
-          setSelectedExpiry(data.expiry);
-        }
-      })
-      .catch((error: unknown) => {
+        setSelectedExpiry(current => data.expiries.includes(current) ? current : data.expiry);
+        if (!data.expiry) setLoadingChain(false);
+      } catch (error) {
         if (!active) return;
-        const msg = error instanceof Error ? error.message : "Unable to load options dashboard right now.";
+        const msg = error instanceof OptionsApiError && error.status === 429
+          ? "Upstox has rate-limited the market feed. The dashboard will retry automatically."
+          : error instanceof Error ? error.message : "Unable to load options dashboard right now.";
         setErrorDashboard(msg);
-        if (!selectedExpiry) {
-          setLoadingChain(false);
+        if (!(error instanceof OptionsApiError) || error.status === 429 || error.status >= 500) {
+          const delay = Math.max(retryDelay, error instanceof OptionsApiError ? error.retryAfterMs : 0);
+          retryTimer = window.setTimeout(loadDashboard, delay);
+          retryDelay = Math.min(retryDelay * 2, 60000);
         }
-        // Auto-retry initial load after rate-limit or transient backend startup error.
-        retryTimer = window.setTimeout(() => {
-          if (active) setReloadNonce((n) => n + 1);
-        }, 6_000);
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoadingDashboard(false);
-      });
+      }
+    }
+    void loadDashboard();
 
     return () => {
       active = false;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [selectedUnderlying, selectedExpiry, symbol, reloadNonce]);
+  }, [symbol, reloadNonce]);
 
   useEffect(() => {
     if (!selectedUnderlying || !selectedExpiry) return;
@@ -284,6 +267,7 @@ export function OptionsPage() {
         .then((data) => {
           if (!active) return;
           setChain(data);
+          setDashboard(data);
           hasLoadedChain.current = true;
           setSelectedRow((current) =>
             current && data.rows.some((row) => row.strike === current.strike)
@@ -471,7 +455,7 @@ export function OptionsPage() {
 
   // Handler: quick trade from chain (Buy/Sell buttons)
   const handleQuickTrade = (row: OptionChainRow, side: "CE" | "PE", action: "BUY" | "SELL") => {
-    if (!isOwner) return;
+    if (!isOwner) return requestOwnerLogin();
     setSelectedRow(row);
     setPaperSide(side);
     setOrderAction(action);
@@ -500,6 +484,11 @@ export function OptionsPage() {
             <OptionsSearch
               value={symbol}
               onSelect={(item) => {
+                if (item.symbol === symbol) return;
+                hasLoadedDashboard.current = false;
+                setDashboard(null);
+                setChain(null);
+                setErrorDashboard(null);
                 setSelectedUnderlying(item);
                 setSelectedExpiry("");
                 setSelectedRow(null);
@@ -509,13 +498,19 @@ export function OptionsPage() {
           </div>
         </div>
 
-        {!isOwner && (
+        {isOwner ? (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 px-4 py-3 text-xs text-emerald-200">
+            <span>Signed in as Trading Administrator</span>
+            <button className="underline" onClick={requestOwnerLogin}>Sign in again</button>
+          </div>
+        ) : (
           <div className="mb-5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
             <span className="font-bold uppercase tracking-wider text-amber-300">View-Only Mode</span>
             <span className="mx-2 text-amber-400/50">·</span>
             <span>
-              Signed in as <strong>{user?.email || "viewer"}</strong>. Live options chains, charts, analytics, and all ledger results are open to inspect; only <strong>{OWNER_EMAIL}</strong> can place or exit trades.
+              You can view options chains, charts, and the trade ledger. Sign in as the trading administrator to place or close trades.
             </span>
+            <button className="ml-2 underline" onClick={requestOwnerLogin}>Administrator sign-in</button>
           </div>
         )}
 
@@ -544,10 +539,10 @@ export function OptionsPage() {
         {errorDashboard && (
           <div className="mb-6 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">
             <div>{errorDashboard}</div>
-            <div className="mt-1 text-xs text-red-200/70">
+            {errorDashboard.includes("authentication") && <div className="mt-1 text-xs text-red-200/70">
               Live data needs the API server and a broker login. No account? Practise on a recorded market day instead:{' '}
               <a href="#/demo-lab" className="font-semibold text-white underline underline-offset-2 hover:text-emerald-300">open the Demo Lab</a>.
-            </div>
+            </div>}
             {import.meta.env.VITE_READ_ONLY_FEED !== "true" && !upstoxStatus?.connected && errorDashboard.includes("Upstox authentication required") && (
               <a
                 href="http://localhost:4000/auth/upstox"
@@ -591,7 +586,7 @@ export function OptionsPage() {
               {chain?.meta.source === "generated-research"
                 ? "Simulated Data"
                 : chain?.meta.source === "upstox"
-                  ? "Live Upstox"
+                  ? "Upstox"
                   : ""}
             </div>
             {ledgerState && ledgerState.trades.filter((p) => p.status === "OPEN").length > 0 && (
@@ -625,15 +620,14 @@ export function OptionsPage() {
                 rows={chain?.rows ?? []}
                 filters={filters}
                 onFiltersChange={setFilters}
-                loading={loadingChain}
-                error={errorChain}
+                loading={loadingChain && !!(selectedExpiry || !errorDashboard)}
+                error={errorChain || (!selectedExpiry && errorDashboard ? "Waiting for option expiries from Upstox." : null)}
                 watchlist={watchlist}
                 onOpenStrike={handleOpenStrike}
                 onAddWatch={handleAddWatch}
                 onTrade={handleQuickTrade}
                 onDetails={handleOpenStrike}
                 onOpenChart={handleOpenChart}
-                canTrade={isOwner}
               />
             </TabsContent>
 
@@ -641,9 +635,8 @@ export function OptionsPage() {
               <LedgerSections
                 ledgerState={ledgerState}
                 rows={chain?.rows ?? []}
-                canTrade={isOwner}
                 onClose={(id, exit) => {
-                  if (!isOwner) return;
+                  if (!isOwner) return requestOwnerLogin();
                   optionsApi.closeTrade(id, exit)
                     .then(setLedgerState)
                     .catch(e => alert(e.message));
@@ -747,7 +740,7 @@ export function OptionsPage() {
         expiry={selectedExpiry}
         canTrade={isOwner}
         onSubmit={(position) => {
-          if (!isOwner) return;
+          if (!isOwner) return requestOwnerLogin();
           optionsApi.openTrade({ ...position, entryPrice: position.entry })
             .then(setLedgerState)
             .catch(e => alert(e.message));

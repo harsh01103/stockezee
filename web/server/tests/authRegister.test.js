@@ -37,6 +37,14 @@ test('POST /api/auth/register creates confirmed account, blocks weak password & 
     };
 
     await withServer(mockSupabase, async (base) => {
+        const reserved = await fetch(`${base}/api/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'Test', email: 'HAJMERA011@gmail.com', password: 'ValidPass123!' })
+        });
+        assert.equal(reserved.status, 403);
+        assert.equal(created.length, 0);
+
         // Weak password rejected
         const weak = await fetch(`${base}/api/auth/register`, {
             method: 'POST',

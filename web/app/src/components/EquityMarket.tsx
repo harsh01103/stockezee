@@ -16,7 +16,7 @@ export type ValueStudy = {reference:number|null;reasons:string[];normalized:numb
     currency:string|null;latestQuarter:string|null;sector:string|null;interestCoverage:number|null;cashConversion:number|null;financialSector:boolean;
     periods:{date:string;eps:number|null}[]};
 
-export function useResearchFeed<T>(url:string, interval:number) {
+export function useResearchFeed<T>(url:string, interval:number, refreshKey=0) {
     const [state,setState] = useState<{url:string;data:T|null;error:string}>({url:'',data:null,error:''});
     useEffect(()=>{
         const abort=new AbortController();
@@ -42,22 +42,31 @@ export function useResearchFeed<T>(url:string, interval:number) {
         void refresh();
         document.addEventListener('visibilitychange',refresh);
         return ()=>{abort.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange',refresh);};
-    },[url,interval]);
+    },[url,interval,refreshKey]);
     return state.url===url ? state : {data:null,error:''};
 }
 
 const control='rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white';
-export function EquityMarket({onSelect}:{onSelect:(ticker:string)=>void}) {
+export function EquityMarket({onSelect, title='Exchange market board', refreshKey=0}:{
+    onSelect:(ticker:string)=>void;
+    title?:string;
+    refreshKey?:number;
+}) {
     const [venue,setVenue]=useState('NSE');
     const [input,setInput]=useState('');
     const [search,setSearch]=useState('');
     const [pattern,setPattern]=useState('');
     const [offset,setOffset]=useState(0);
-    useEffect(()=>{const t=setTimeout(()=>{setSearch(input.trim());setOffset(0);},300);return ()=>clearTimeout(t);},[input]);
+    useEffect(()=>{
+        const query=input.trim();
+        if (query===search) return;
+        const timer=setTimeout(()=>{setSearch(query);setOffset(0);},300);
+        return ()=>clearTimeout(timer);
+    },[input,search]);
     const params=new URLSearchParams({venue,q:search,pattern,offset:String(offset)});
-    const {data,error}=useResearchFeed<Board>('/api/research/market?'+params,30000);
-    return <section aria-label="Exchange market board" className="mb-6 rounded-2xl border border-slate-800 bg-slate-950 p-5">
-        <h2 className="text-lg font-semibold text-white">Exchange market board</h2>
+    const {data,error}=useResearchFeed<Board>('/api/research/market?'+params,30000,refreshKey);
+    return <section aria-label={title} className="mb-6 rounded-2xl border border-slate-800 bg-slate-950 p-5">
+        <h2 className="text-lg font-semibold text-white">{title}</h2>
         <div className="my-3 flex flex-wrap gap-2">
             <select aria-label="Exchange" className={control} value={venue} onChange={e=>{setVenue(e.target.value);setOffset(0);}}><option>NSE</option><option>BSE</option></select>
             <ListingSearch label="Find an exchange listing" className={control} value={input} venue={venue} onChange={setInput} onSelect={onSelect}/>
@@ -70,11 +79,11 @@ export function EquityMarket({onSelect}:{onSelect:(ticker:string)=>void}) {
             <p className="mb-2 text-xs text-slate-400">{fmt(data.total,0)} ordinary-share listings · Sweep checked {fmt(data.coverage.checked,0)} · Returned quotes for {fmt(data.coverage.returned,0)} · {data.coverage.running?'Scanning':'Sweep finished'}. Refreshes every 30 seconds.</p>
             {pattern && <p className="mb-2 text-xs text-slate-400">Filtered by trade quotes from {data.patternSession ?? 'the latest session as quotes arrive'}.</p>}
             <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm text-slate-300">
-                <thead className="sticky top-0 bg-slate-950 text-xs text-slate-400"><tr>{['Listing','Last ₹','Change %','Session pattern','Feed and trade time'].map(h=><th className="p-2" key={h}>{h}</th>)}</tr></thead>
+                <thead className="sticky top-0 bg-slate-950 text-xs text-slate-400"><tr>{['Listing','Last ₹','Change %','Volume','Session pattern','Feed and trade time'].map(h=><th className="p-2" key={h}>{h}</th>)}</tr></thead>
                 <tbody>{data.items.map(s=><tr key={s.key} className="border-t border-slate-800">
                     <td className="p-2"><button className="text-left text-cyan-300" onClick={()=>onSelect(s.ticker)}>{s.symbol}<small className="block text-slate-400">{s.name}</small></button></td>
-                    <td>{fmt(s.quote?.last)}</td><td>{fmt(s.quote?.change)}</td><td>{s.quote?.pattern ?? 'Unavailable'}</td>
-                    <td className="text-xs">{s.quote ? <>{s.quote.status} · {s.quote.source}{s.quote.delay!=null && s.quote.delay>0 && ' · '+s.quote.delay+' min delay'}<br/>{time(s.quote.asOf)}</> : 'No timestamped quote'}</td>
+                    <td className="p-2 tabular-nums text-white">{fmt(s.quote?.last)}</td><td className="p-2 tabular-nums">{fmt(s.quote?.change)}</td><td className="p-2 tabular-nums">{fmt(s.quote?.volume,0)}</td><td>{s.quote?.pattern ?? 'Unavailable'}</td>
+                    <td className="text-xs">{s.quote ? <>{error ? 'Last known quote' : s.quote.status} · {s.quote.source}{s.quote.delay!=null && s.quote.delay>0 && ' · '+s.quote.delay+' min delay'}<br/>{time(s.quote.asOf)}</> : 'No timestamped quote'}</td>
                 </tr>)}</tbody></table></div>
             {!data.items.length && <p className="py-2 text-sm">No matching listings with these filters in the current results.</p>}
             <div className="mt-2 flex items-center gap-3 text-xs"><button disabled={!offset} className={control+' disabled:opacity-40'} onClick={()=>setOffset(Math.max(0,offset-20))}>Previous</button>

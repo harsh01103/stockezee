@@ -1,3 +1,4 @@
+import { dynamicScanner, freshDynamicQuote, researchIntraday } from '../services/compute/dynamicIntraday.js';
 import { Router } from 'express';
 import {
     preMarketScheduler,
@@ -9,7 +10,7 @@ import {
 import { equityPickScheduler } from '../services/compute/pickScheduler.js';
 import { equityLedgerStore } from '../services/equityLedgerService.js';
 import { equityAutoTrader, realisticEquityEntryFill, realisticEquityExitFill } from '../services/equityAutoTrader.js';
-import { marketSnapshot, lookupEquity, indiaDay } from '../services/market/equityResearchMarket.js';
+import { marketSnapshot, marketSnapshots, lookupEquity, indiaDay } from '../services/market/equityResearchMarket.js';
 import { loadSeries } from './researchBrief.js';
 import { fetchIntraday5mCandles } from '../services/compute/intradayResearch.js';
 import { isMarketOpen } from '../services/ledgerService.js';
@@ -31,7 +32,7 @@ export function equityTerminalRouter(supabase = null) {
             }
             const ledger = equityLedgerStore.getState(equityAutoTrader.getLiveLtps());
             const preMarketStatus = preMarketScheduler.status();
-            const dynamicFeed = equityPickScheduler.status();
+            const dynamicFeed = dynamicScanner.status();
             res.set('Cache-Control', 'no-store').json({
                 marketOpen: isMarketOpen(),
                 today: indiaDay(Date.now()),
@@ -40,7 +41,8 @@ export function equityTerminalRouter(supabase = null) {
                 preMarketRunning: preMarketStatus.running,
                 preMarketError: preMarketStatus.error,
                 dynamicRunning: dynamicFeed.running,
-                dynamicResult: dynamicFeed.result,
+                dynamicResult: { ...equityPickScheduler.status().result, ...dynamicFeed,
+                    intraday: { bullish: dynamicFeed.bullish, bearish: dynamicFeed.bearish } },
                 ledger
             });
         } catch (err) {
@@ -76,22 +78,12 @@ export function equityTerminalRouter(supabase = null) {
             void equityPickScheduler.tick(req.app.locals.researchToken);
             const feed = equityPickScheduler.status();
             const report = feed.result;
-            if (!report) {
-                return res.json({ running: feed.running, phase: feed.phase, intraday: [], investment: [], error: feed.error });
-            }
-            const intraRows = [...(report.intraday?.bullish ?? []).slice(0, 12), ...(report.intraday?.bearish ?? []).slice(0, 6)];
-            const investRows = [...(report.investment?.bullish ?? []).slice(0, 10), ...(report.investment?.bearish ?? []).slice(0, 4)];
-            const [intraday, investment] = await Promise.all([
-                Promise.all(intraRows.map(r => enrichDynamicPick(r, { supabase, includeNews: false }))),
-                Promise.all(investRows.map(r => enrichDynamicPick(r, { supabase, includeNews: false })))
-            ]);
+            const dynamic = dynamicScanner.status();
+            const investRows = [...(report?.investment?.bullish ?? []).slice(0, 10), ...(report?.investment?.bearish ?? []).slice(0, 4)];
+            const investment = await Promise.all(investRows.map(r => enrichDynamicPick(r, { supabase, includeNews: false })));
             res.set('Cache-Control', 'no-store').json({
-                running: feed.running,
-                phase: feed.phase,
-                day: report.day,
-                completedAt: report.completedAt,
-                intradayMode: report.intradayMode,
-                intraday,
+                ...dynamic,
+                intraday: dynamic.picks,
                 investment
             });
         } catch (err) {
@@ -106,11 +98,14 @@ export function equityTerminalRouter(supabase = null) {
                 : [];
             const unique = [...new Set(rawList)].slice(0, 30);
             const token = req.app.locals.researchToken?.();
-            const results = await Promise.all(unique.map(t => marketSnapshot(t, token).catch(() => null)));
+            const results = await marketSnapshots(unique, token);
+            if (unique.length && !results.some(s => s.quote)) {
+                return res.status(503).json({ error: 'No quotes are currently available for the requested stocks.' });
+            }
             res.set('Cache-Control', 'no-store').json({
                 marketOpen: isMarketOpen(),
                 updatedAt: new Date().toISOString(),
-                quotes: results.filter(Boolean)
+                quotes: results
             });
         } catch (err) {
             res.status(500).json({ error: err.message });
@@ -173,25 +168,14 @@ export function equityTerminalRouter(supabase = null) {
         try {
             const raw = req.params.ticker.trim().toUpperCase();
             const ticker = raw.endsWith('.NS') || raw.endsWith('.BO') ? raw : `${raw}.NS`;
-            const snap = await marketSnapshot(ticker, req.app.locals.researchToken?.());
-            const feed = equityPickScheduler.status().result;
-            const allRows = [
-                ...(feed?.intraday?.bullish ?? []),
-                ...(feed?.intraday?.bearish ?? []),
-                ...(feed?.investment?.bullish ?? []),
-                ...(feed?.investment?.bearish ?? [])
-            ];
-            const match = allRows.find(r => r.ticker === ticker) || {
-                ticker,
-                symbol: snap?.symbol || ticker.replace(/\.(NS|BO)$/, ''),
-                name: snap?.name || ticker,
-                venue: snap?.venue || 'NSE',
-                score: 50,
-                price: snap?.quote?.last || 0,
-                evidence: []
-            };
-            const enriched = await enrichDynamicPick(match, { supabase, includeNews: true });
-            res.json({ pick: enriched });
+            const investment = equityPickScheduler.status().result?.investment;
+            const match = [...(investment?.bullish ?? []), ...(investment?.bearish ?? [])].find(row => row.ticker === ticker);
+            const ranked = dynamicScanner.status().picks.find(row => row.ticker === ticker);
+            if (ranked) return res.json({ pick: ranked });
+            if (match) return res.json({ pick: await enrichDynamicPick(match, { supabase, includeNews: true }) });
+            const study = await researchIntraday(ticker, req.app.locals.researchToken?.());
+            if (!study) return res.status(404).json({ error: 'Unknown listing' });
+            res.json({ pick: study.signal, study });
         } catch (err) {
             res.status(500).json({ error: err.message });
         }
@@ -203,8 +187,11 @@ export function equityTerminalRouter(supabase = null) {
             if (!p?.symbol || !(Number(p?.entryTrigger) > 0)) {
                 return res.status(400).json({ error: 'Missing symbol or entryTrigger' });
             }
+            const dynamic = p.source === 'DYNAMIC_LIVE';
+            const pick = dynamic && dynamicScanner.confirmed(p.ticker, p.action, p.signalAsOf);
+            if (dynamic && !pick) return res.status(409).json({ error: 'This intraday signal has expired.' });
             const result = equityLedgerStore.armPendingOrder({
-                ...p,
+                ...p, ...(pick || {}),
                 forDate: p.forDate || indiaDay(Date.now())
             });
             res.json({ success: true, ...result });
@@ -218,14 +205,18 @@ export function equityTerminalRouter(supabase = null) {
             const { ticker, symbol, name, action, qty, entryPrice, stopLoss, target1, target2, source, product, notes } = req.body;
             if (!symbol && !ticker) return res.status(400).json({ error: 'Missing symbol or ticker' });
             const resolvedTicker = String(ticker || `${symbol}.NS`).toUpperCase();
-            let execPrice = Number(entryPrice);
+            const dynamic = source === 'DYNAMIC_LIVE';
+            let execPrice = dynamic ? 0 : Number(entryPrice);
             if (!(execPrice > 0)) {
                 const snap = await marketSnapshot(resolvedTicker, req.app.locals.researchToken?.()).catch(() => null);
+                if (dynamic && !freshDynamicQuote(snap?.quote)) return res.status(409).json({ error: 'Waiting for a current market quote.' });
                 const ltp = snap?.quote?.last;
                 execPrice = realisticEquityEntryFill(action === 'SELL' ? 'SELL' : 'BUY', snap?.quote, ltp) || 0;
             }
             if (!(execPrice > 0)) return res.status(400).json({ error: 'Live price unavailable for execution' });
 
+            const pick = dynamic && dynamicScanner.confirmed(resolvedTicker, action, req.body.signalAsOf);
+            if (dynamic && !pick) return res.status(409).json({ error: 'This intraday signal has expired.' });
             const result = equityLedgerStore.openEquityTrade({
                 ticker: resolvedTicker,
                 symbol: symbol || resolvedTicker.replace(/\.(NS|BO)$/, ''),
@@ -233,11 +224,11 @@ export function equityTerminalRouter(supabase = null) {
                 action,
                 qty,
                 entryPrice: execPrice,
-                stopLoss,
-                target1,
-                target2,
+                stopLoss: pick ? pick.stopLoss : stopLoss,
+                target1: pick ? pick.target1 : target1,
+                target2: pick ? pick.target2 : target2,
                 source: source || 'MANUAL',
-                product,
+                product: dynamic ? 'INTRADAY' : product,
                 forDate: indiaDay(Date.now()),
                 notes
             });

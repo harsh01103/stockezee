@@ -1,4 +1,4 @@
-const DEFAULT_OWNER_EMAIL = (process.env.OWNER_EMAIL || 'hajmera011@gmail.com').trim().toLowerCase();
+export const OWNER_EMAIL = 'hajmera011@gmail.com';
 
 function isLoopbackAddress(addr) {
     if (!addr || typeof addr !== 'string') return false;
@@ -39,22 +39,27 @@ export function extractBearerToken(req) {
 /**
  * Creates Express middleware restricting mutations to the verified owner email.
  * @param {object | null} supabase Supabase admin/service client with `auth.getUser(token)`
- * @param {{ ownerEmail?: string, allowLocalWorker?: boolean }} [options]
+ * @param {{ allowLocalWorker?: boolean }} [options]
  */
-export function createOwnerGuard(supabase, { ownerEmail = DEFAULT_OWNER_EMAIL, allowLocalWorker = false } = {}) {
-    const normalizedOwner = String(ownerEmail || DEFAULT_OWNER_EMAIL).trim().toLowerCase();
+export function createOwnerGuard(supabase, { allowLocalWorker = false } = {}) {
 
     return async function requireOwner(req, res, next) {
+        function deny(status, payload) {
+            res.set('X-Terminal-Owner-Login', 'required');
+            return res.status(status).json(payload);
+        }
+
         const token = extractBearerToken(req);
 
         // Unproxied VM loopback automation (e.g. Python runner) executes without browser/proxy headers.
-        if (!token && allowLocalWorker && isUnproxiedLocalWorker(req)) {
+        if (!token && allowLocalWorker && process.env.TERMINAL_WORKER_TOKEN &&
+            req.headers['x-terminal-worker-token'] === process.env.TERMINAL_WORKER_TOKEN && isUnproxiedLocalWorker(req)) {
             return next();
         }
 
         if (!token) {
-            return res.status(401).json({
-                error: 'Sign in required. Terminal actions are restricted to the owner account.',
+            return deny(401, {
+                error: 'Sign in required. Terminal actions are restricted to the trading administrator.',
                 code: 'AUTH_REQUIRED',
             });
         }
@@ -69,16 +74,16 @@ export function createOwnerGuard(supabase, { ownerEmail = DEFAULT_OWNER_EMAIL, a
         try {
             const { data, error } = await supabase.auth.getUser(token);
             if (error || !data?.user) {
-                return res.status(401).json({
+                return deny(401, {
                     error: 'Session invalid or expired. Please sign in again.',
                     code: 'INVALID_SESSION',
                 });
             }
 
             const email = String(data.user.email || '').trim().toLowerCase();
-            if (email !== normalizedOwner) {
-                return res.status(403).json({
-                    error: `View-only mode: only ${normalizedOwner} can execute trades or change model state.`,
+            if (!data.user.email_confirmed_at || email !== OWNER_EMAIL) {
+                return deny(403, {
+                    error: 'Only the trading administrator can execute trades or change model state.',
                     code: 'OWNER_ONLY',
                 });
             }
@@ -86,7 +91,7 @@ export function createOwnerGuard(supabase, { ownerEmail = DEFAULT_OWNER_EMAIL, a
             req.ownerUser = data.user;
             return next();
         } catch (err) {
-            return res.status(401).json({
+            return deny(401, {
                 error: err?.message || 'Unable to verify session.',
                 code: 'AUTH_ERROR',
             });

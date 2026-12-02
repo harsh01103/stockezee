@@ -1,5 +1,6 @@
+import { dynamicScanner, freshDynamicQuote } from './compute/dynamicIntraday.js';
 import axios from 'axios';
-import { marketSnapshot, indiaDay } from './market/equityResearchMarket.js';
+import { marketSnapshots, indiaDay } from './market/equityResearchMarket.js';
 import { equityLedgerStore } from './equityLedgerService.js';
 import { preMarketScheduler } from './compute/preMarketPicks.js';
 import { isMarketOpen } from './ledgerService.js';
@@ -40,8 +41,9 @@ export function realisticEquityExitFill(action, quote, fallbackLtp) {
 
 export function createEquityAutoTrader({
     store = equityLedgerStore,
-    fetchQuote = (ticker, token) => marketSnapshot(ticker, token),
+    fetchQuotes = marketSnapshots,
     marketOpenFn = isMarketOpen,
+    confirmDynamic = dynamicScanner.confirmed,
     notify = notifyTelegram,
     preMarketProvider = async () => preMarketScheduler.status().report || await preMarketScheduler.tick().catch(() => null)
 } = {}) {
@@ -62,12 +64,9 @@ export function createEquityAutoTrader({
     async function refreshQuotesForTickers(tickers) {
         const unique = [...new Set(tickers.filter(Boolean))];
         const token = tokenFn?.();
-        await Promise.all(unique.map(async (ticker) => {
-            try {
-                const snap = await fetchQuote(ticker, token);
-                if (snap?.quote?.last > 0) liveQuotes.set(ticker, snap.quote);
-            } catch { /* retain previous quote */ }
-        }));
+        for (const snap of await fetchQuotes(unique, token)) {
+            if (snap.quote?.last > 0) liveQuotes.set(snap.ticker, snap.quote);
+        }
     }
 
     async function maybeArmTodayPreMarket() {
@@ -129,6 +128,13 @@ export function createEquityAutoTrader({
                 for (const p of pending) {
                     if (openCount >= (state.settings?.maxOpenPositions ?? 10)) break;
                     const q = liveQuotes.get(p.ticker);
+                    if (p.source === 'DYNAMIC_LIVE') {
+                        if (!confirmDynamic(p.ticker, p.action, p.signalAsOf)) {
+                            store.removePendingOrder(p.id);
+                            continue;
+                        }
+                        if (!freshDynamicQuote(q)) continue;
+                    }
                     const ltp = q?.last;
                     if (!(ltp > 0)) continue;
 
@@ -151,6 +157,7 @@ export function createEquityAutoTrader({
                             target1: p.target1,
                             target2: p.target2,
                             source: p.source,
+                            product: p.source === 'DYNAMIC_LIVE' ? 'INTRADAY' : undefined,
                             forDate: p.forDate,
                             notes: `[AUTO] Trigger ₹${p.entryTrigger} filled @ ₹${fill}`
                         });

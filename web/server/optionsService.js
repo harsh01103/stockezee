@@ -80,13 +80,13 @@ function getMarketStatus(now = new Date()) {
 }
 
 function getEffectiveToken(runtimeAccessToken) {
-  return process.env.DHAN_ACCESS_TOKEN || runtimeAccessToken || process.env.UPSTOX_ACCESS_TOKEN || null;
+  return runtimeAccessToken || process.env.UPSTOX_ANALYTICS_TOKEN || process.env.UPSTOX_ACCESS_TOKEN || null;
 }
 
 const dataCache = new Map();
 const inFlight = new Map();
 let vixCache = { value: null, expiresAt: 0 };
-let rateLimitedUntil = 0;
+const cooldowns = new Map();
 let upstoxHttpGet = (url, config) => axios.get(url, config);
 
 const STALE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
@@ -112,7 +112,7 @@ export function __resetOptionsCacheForTests() {
   dataCache.clear();
   inFlight.clear();
   vixCache = { value: null, expiresAt: 0 };
-  rateLimitedUntil = 0;
+  cooldowns.clear();
 }
 
 async function upstoxGet(path, runtimeAccessToken) {
@@ -129,6 +129,8 @@ async function upstoxGet(path, runtimeAccessToken) {
     return cached.data;
   }
 
+  const endpoint = path.split('?')[0].split('/').slice(0, 4).join('/');
+  const rateLimitedUntil = cooldowns.get(endpoint) || 0;
   if (now < rateLimitedUntil) {
     if (cached && now < cached.staleUntil) {
       return cached.data;
@@ -136,6 +138,7 @@ async function upstoxGet(path, runtimeAccessToken) {
     const waitSec = Math.max(1, Math.ceil((rateLimitedUntil - now) / 1000));
     const err = new Error(`Market feed temporarily rate-limited by Upstox. Retrying automatically in ${waitSec}s.`);
     err.status = 429;
+    err.retryAfter = waitSec;
     throw err;
   }
 
@@ -169,11 +172,10 @@ async function upstoxGet(path, runtimeAccessToken) {
       }
 
       if (status === 429) {
-        const retryHeader = Number(error.response?.headers?.['retry-after']);
-        const cooldownMs = Number.isFinite(retryHeader) && retryHeader > 0
-          ? Math.min(retryHeader * 1000, 60_000)
-          : RATE_LIMIT_DEFAULT_COOLDOWN_MS;
-        rateLimitedUntil = Date.now() + cooldownMs;
+        const hint = error.response?.headers?.['retry-after'];
+        const delay = Number.isFinite(Number(hint)) ? Number(hint) * 1000 : Date.parse(hint) - Date.now();
+        const cooldownMs = delay > 0 ? delay : RATE_LIMIT_DEFAULT_COOLDOWN_MS;
+        cooldowns.set(endpoint, Math.max(cooldowns.get(endpoint) || 0, Date.now() + cooldownMs));
         const stale = dataCache.get(path);
         if (stale && Date.now() < stale.staleUntil) {
           return stale.data;
@@ -187,9 +189,10 @@ async function upstoxGet(path, runtimeAccessToken) {
 
       const rawMsg = error.response?.data?.errors?.[0]?.message || error.message;
       const err = new Error(status === 429
-        ? 'Market feed rate-limited by Upstox (429). Retrying automatically in a few seconds.'
+        ? 'Upstox has rate-limited the market feed. Waiting to retry.'
         : rawMsg);
       err.status = status || 500;
+      if (status === 429) err.retryAfter = Math.max(1, Math.ceil((cooldowns.get(endpoint) - Date.now()) / 1000));
       throw err;
     } finally {
       inFlight.delete(path);
@@ -268,12 +271,11 @@ function extractQuotePayload(payload, instrumentKey) {
   const data = payload?.data || payload;
   if (!data) return null;
   if (data[instrumentKey]) return data[instrumentKey];
-  const values = Object.values(data);
-  return values.length > 0 ? values[0] : null;
+  return Object.values(data).find(row => row.instrument_token === instrumentKey) || data[instrumentKey.replace('|', ':')] || null;
 }
 
 function toDashboardQuote(rawQuote, symbol, name) {
-  const ohlc = rawQuote?.ohlc || {};
+  const ohlc = rawQuote?.live_ohlc || {};
   const lastPrice = Number(rawQuote?.last_price ?? rawQuote?.ltp ?? ohlc.close ?? 0);
 
   let change = 0;
@@ -283,7 +285,7 @@ function toDashboardQuote(rawQuote, symbol, name) {
     change = Number(rawQuote.net_change);
     previousClose = lastPrice - change;
   } else {
-    previousClose = Number(rawQuote?.close_price ?? rawQuote?.prev_close ?? ohlc.close ?? lastPrice);
+    previousClose = Number(rawQuote?.prev_ohlc?.close ?? lastPrice);
     change = lastPrice - previousClose;
   }
 
@@ -296,7 +298,7 @@ function toDashboardQuote(rawQuote, symbol, name) {
     changePercent: previousClose ? (change / previousClose) * 100 : 0,
     dayHigh: Number(ohlc.high ?? lastPrice),
     dayLow: Number(ohlc.low ?? lastPrice),
-    volume: Number(rawQuote?.volume ?? rawQuote?.vol ?? 0),
+    volume: Number(ohlc.volume ?? 0),
     marketStatus: getMarketStatus(),
     timestamp: new Date().toISOString(),
   };
@@ -445,12 +447,19 @@ export async function getOptionsDashboard(symbol, instruments, runtimeAccessToke
 
   const expiry = expiries[0] || "";
 
-  // We need to fetch the option chain for the first expiry to get the spot price (last_price)
   let quoteObj = null;
-  if (underlying.kind !== "commodity" && expiry) {
-    const quotePayload = await upstoxGet(`/v2/market-quote/quotes?instrument_key=${encodeURIComponent(underlying.instrument_key)}`, runtimeAccessToken);
+  let vix = null;
+  if (underlying.kind !== "commodity") {
+    const vixKey = 'NSE_INDEX|India VIX';
+    const keys = encodeURIComponent([underlying.instrument_key, vixKey].join(','));
+    const quotePayload = await upstoxGet(`/v3/market-quote/ohlc?instrument_key=${keys}&interval=1d`, runtimeAccessToken);
     const quoteData = extractQuotePayload(quotePayload, underlying.instrument_key);
+    if (!(quoteData?.last_price > 0)) {
+      throw Object.assign(new Error(`Upstox has no spot quote for ${underlying.symbol}.`), { status: 503 });
+    }
     quoteObj = toDashboardQuote(quoteData, underlying.symbol, underlying.name);
+    const vixPrice = extractQuotePayload(quotePayload, vixKey)?.last_price;
+    if (vixPrice > 0) vix = Number(vixPrice).toFixed(2);
   }
 
   if (!quoteObj) {
@@ -479,8 +488,8 @@ export async function getOptionsDashboard(symbol, instruments, runtimeAccessToke
   const step = pickStep(quoteObj.price);
   const atmStrike = Math.round(quoteObj.price / step) * step;
 
-  let vix = vixCache.value;
-  if (!vix || Date.now() >= vixCache.expiresAt) {
+  if (underlying.kind === 'commodity') vix = vixCache.value;
+  if (underlying.kind === 'commodity' && (!vix || Date.now() >= vixCache.expiresAt)) {
     try {
       const vixQ = await yahooFinance.quote("^INDIAVIX");
       vix = Number(vixQ.regularMarketPrice).toFixed(2);

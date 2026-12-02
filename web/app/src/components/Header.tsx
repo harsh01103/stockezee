@@ -32,7 +32,7 @@ const linkTone = (active: boolean) => (active ? 'text-white' : 'text-white/60 ho
 
 export function Header({ currentPage, onPageChange }: HeaderProps) {
   const [open, setOpen] = useState(false);
-  const { user, logout } = useAuth();
+  const { user, isOwner, logout } = useAuth();
   const initials = (user?.name || user?.email || '?').trim().slice(0, 1).toUpperCase();
   const go = (p: Page) => { onPageChange(p); setOpen(false); };
 
@@ -82,14 +82,14 @@ export function Header({ currentPage, onPageChange }: HeaderProps) {
             <div className="group relative">
               <button className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] py-1 pl-1 pr-3 text-sm text-white/80 hover:bg-white/[0.07]" aria-haspopup="menu" data-testid="user-menu">
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-sky-500 text-xs font-bold text-[#04130b]">{initials}</span>
-                <span className="max-w-[120px] truncate font-medium">{user.name}</span>
+                <span className="max-w-[120px] truncate font-medium">{isOwner ? 'Trading Administrator' : user.name}</span>
                 <ChevronDown className="h-3.5 w-3.5 opacity-60" />
               </button>
               <div className="invisible absolute right-0 top-full z-50 w-64 pt-2 opacity-0 transition-all group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
                 <div className="overflow-hidden rounded-xl border border-white/10 bg-[#10151d] p-1 shadow-2xl" role="menu">
                   <div className="border-b border-white/[0.06] px-3 py-2.5">
-                    <div className="truncate text-sm font-semibold text-white">{user.name}</div>
-                    <div className="truncate text-xs text-white/45">{user.email}</div>
+                    <div className="truncate text-sm font-semibold text-white">{isOwner ? 'Trading Administrator' : user.name}</div>
+                    {!isOwner && <div className="truncate text-xs text-white/45">{user.email}</div>}
                   </div>
                   <button role="menuitem" onClick={() => go('dashboard')} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-white/75 hover:bg-white/[0.06] hover:text-white"><LayoutDashboard className="h-4 w-4" /> Dashboard</button>
                   <button role="menuitem" onClick={() => logout()} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-rose-300 hover:bg-rose-500/10" data-testid="logout">
@@ -125,7 +125,7 @@ export function Header({ currentPage, onPageChange }: HeaderProps) {
             )}
             {user && (
               <div className="mt-2 border-t border-white/10 pt-4">
-                <div className="px-3 pb-3 text-xs text-white/45">Signed in as <span className="text-white/80">{user.email}</span></div>
+                <div className="px-3 pb-3 text-xs text-white/45">Signed in as <span className="text-white/80">{isOwner ? 'Trading Administrator' : user.email}</span></div>
                 <div className="flex gap-2">
                   <button className="btn-ghost flex-1" onClick={() => go('dashboard')}>Dashboard</button>
                   <button className="btn-ghost flex-1 !text-rose-300" onClick={() => { setOpen(false); logout(); }}><LogOut className="h-4 w-4" /> Log out</button>

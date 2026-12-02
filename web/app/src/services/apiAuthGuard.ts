@@ -1,51 +1,32 @@
-import axios from "axios";
+﻿import axios from "axios";
 
-let apiAuthCancelled = false;
+const ownerActions = /^\/api\/(?:ledger\/(?:trade|pending)|signals\/webhook|equity-terminal\/(?:arm|order|close\/[^/]+|pending\/[^/]+|flatten|reset|settings|premarket\/run)|research\/(?:run|premarket\/run))\/?$/;
 
-function isApiUrl(url: string): boolean {
-  return url.startsWith("/api/") || url.includes("/api/");
+function needsOwnerLogin(url: string, method: string, status: number, challenge?: string | null) {
+  if (status !== 401 && status !== 403) return false;
+  const target = new URL(url, window.location.href);
+  if (target.origin !== window.location.origin) return false;
+  return challenge === "required" ||
+    (status === 401 && method.toUpperCase() !== "GET" && ownerActions.test(target.pathname));
 }
 
-function installApiAuthGuard() {
-  if (typeof window === "undefined") return;
-
+if (typeof window !== "undefined") {
   const nativeFetch = window.fetch.bind(window);
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (apiAuthCancelled && isApiUrl(url)) {
-      return new Response(JSON.stringify({ error: "Authentication cancelled" }), {
-        status: 401,
-        statusText: "Unauthorized",
-        headers: { "Content-Type": "application/json" },
-      });
-    }
+  window.fetch = async (input, init) => {
     const response = await nativeFetch(input, init);
-    if (response.status === 401 && isApiUrl(url)) {
-      apiAuthCancelled = true;
+    const url = input instanceof Request ? input.url : String(input);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (needsOwnerLogin(url, method, response.status, response.headers.get("X-Terminal-Owner-Login"))) {
+      window.dispatchEvent(new Event("terminal-owner-login"));
     }
     return response;
   };
 
-  axios.interceptors.request.use((config) => {
-    const url = config.url ?? "";
-    if (apiAuthCancelled && isApiUrl(url)) {
-      return Promise.reject(
-        new axios.AxiosError("Authentication cancelled", "ERR_CANCELED", config)
-      );
+  axios.interceptors.response.use(undefined, error => {
+    const { config, response } = error;
+    if (config && response && needsOwnerLogin(config.url, config.method || "GET", response.status, response.headers?.["x-terminal-owner-login"])) {
+      window.dispatchEvent(new Event("terminal-owner-login"));
     }
-    return config;
+    return Promise.reject(error);
   });
-
-  axios.interceptors.response.use(
-    (response) => response,
-    (error) => {
-      const url = error?.config?.url ?? "";
-      if (error?.response?.status === 401 && isApiUrl(url)) {
-        apiAuthCancelled = true;
-      }
-      return Promise.reject(error);
-    }
-  );
 }
-
-installApiAuthGuard();

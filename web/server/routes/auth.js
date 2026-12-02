@@ -1,3 +1,4 @@
+import { OWNER_EMAIL } from '../services/ownerAuth.js';
 import { Router } from 'express';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -54,6 +55,9 @@ export function authRouter(supabase = null) {
         }
         if (!EMAIL_RE.test(email)) {
             return res.status(400).json({ code: 'invalid', error: 'Enter a valid email address.' });
+        }
+        if (email === OWNER_EMAIL) {
+            return res.status(403).json({ code: 'reserved', error: 'Use verified email sign-in for this account.' });
         }
         if (!isStrongPassword(password)) {
             return res.status(400).json({

@@ -1,3 +1,4 @@
+import { IntradayStockSearch } from './IntradayStockSearch';
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import {
@@ -6,7 +7,6 @@ import {
   RefreshCw, ShieldAlert, TrendingUp, Zap
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthProvider';
-import { OWNER_EMAIL } from '@/features/auth/authService';
 
 interface NewsItem {
   title: string;
@@ -64,7 +64,8 @@ export interface ResearchModelPick {
     trailRule: string;
     mandatoryExit: string;
   };
-  atr20: number;
+  atr20?: number;
+  atr14?: number;
   invalidation: string;
   evidence?: string[];
   murphy?: {
@@ -128,8 +129,12 @@ interface DynamicLiveResponse {
   completedAt: string | null;
   intradayMode: string | null;
   refreshIntervalSec: number;
-  bullish: ResearchModelPick[];
-  bearish: ResearchModelPick[];
+  picks: ResearchModelPick[];
+  acceptingOrders: boolean;
+  nextScanAt: number | null;
+  dataAsOf: string | null;
+  total: number;
+  analyzed: number;
   error?: string | null;
 }
 
@@ -184,12 +189,14 @@ function PickDetailCard({
   onArmed: (msg: string, isErr?: boolean) => void;
   canExecute?: boolean;
 }) {
+  const { isOwner, requestOwnerLogin } = useAuth();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const isShort = pick.action === 'SELL';
   const refPrice = pick.livePrice ?? pick.lastClose ?? pick.price ?? pick.entryTrigger;
 
   const armTrigger = async () => {
+    if (!isOwner) return requestOwnerLogin();
     if (!canExecute) return;
     setBusy(true);
     try {
@@ -205,6 +212,7 @@ function PickDetailCard({
         target1: pick.target1,
         target2: pick.target2,
         source: sourceTag,
+        signalAsOf: pick.dataAsOf,
         forDate
       });
       onArmed(`Armed ${pick.action} ${pick.symbol} (${pick.suggestedQty} qty @ ₹${pick.entryTrigger}) in Stock Terminal`);
@@ -229,6 +237,7 @@ function PickDetailCard({
       target1: pick.target1,
       target2: pick.target2,
       source: sourceTag,
+      signalAsOf: pick.dataAsOf,
       openOrderModal,
       tab: openOrderModal ? 'terminal' : 'chart'
     }));
@@ -292,7 +301,7 @@ function PickDetailCard({
         <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-2.5">
           <div className="text-[10px] text-red-400 uppercase">Stop Loss</div>
           <div className="text-sm font-bold text-red-300">₹{pick.stopLoss}</div>
-          <div className="text-[10px] text-slate-400">{pick.stopPct != null ? `-${pick.stopPct}% · ` : ''}ATR ₹{pick.atr20}</div>
+          <div className="text-[10px] text-slate-400">{pick.stopPct != null ? `-${pick.stopPct}% · ` : ''}ATR ₹{pick.atr14 ?? pick.atr20}</div>
         </div>
         <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5">
           <div className="text-[10px] text-emerald-400 uppercase">Target 1 (1:{pick.riskReward})</div>
@@ -318,7 +327,7 @@ function PickDetailCard({
 
       {pick.executionRules && (
         <div className="mt-2 rounded-lg border border-slate-800/70 bg-slate-900/30 px-3 py-1.5 text-[11px] text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
-          <span><strong className="text-slate-300">ORB/VWAP:</strong> {pick.executionRules.confirmWindow}</span>
+          <span><strong className="text-slate-300">{sourceTag === 'DYNAMIC_LIVE' ? 'Confirmation' : 'ORB/VWAP'}:</strong> {pick.executionRules.confirmWindow}</span>
           <span><strong className="text-slate-300">Trail:</strong> {pick.executionRules.trailRule}</span>
           <span><strong className="text-slate-300">Exit:</strong> {pick.executionRules.mandatoryExit}</span>
         </div>
@@ -337,7 +346,7 @@ function PickDetailCard({
                 {busy ? 'Arming…' : 'Arm Auto-Trigger in Terminal'}
               </button>
               <button
-                onClick={() => openInTerminal(true)}
+                onClick={() => isOwner ? openInTerminal(true) : requestOwnerLogin()}
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold text-white ${isShort ? 'bg-red-600 hover:bg-red-500' : 'bg-emerald-600 hover:bg-emerald-500'}`}
               >
                 {pick.action} in Stock Terminal
@@ -365,11 +374,14 @@ function PickDetailCard({
           className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-white"
         >
           {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          {expanded ? 'Hide Murphy / Graham / News' : 'Murphy · Graham · 3-Tier News'}
+          {sourceTag === 'DYNAMIC_LIVE' ? (expanded ? 'Hide candle analysis' : 'Show candle analysis') : expanded ? 'Hide Murphy / Graham / News' : 'Murphy · Graham · 3-Tier News'}
         </button>
       </div>
 
-      {expanded && (
+      {expanded && sourceTag === 'DYNAMIC_LIVE' && <ul className="mt-3 space-y-1 text-sm text-slate-300">
+        {pick.evidence?.map(line => <li key={line}>{line}</li>)}
+      </ul>}
+      {expanded && sourceTag === 'PRE_MARKET' && (
         <div className="mt-3 grid gap-3 border-t border-slate-800 pt-3 md:grid-cols-3 text-xs">
           {/* Murphy */}
           <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3 space-y-2">
@@ -454,7 +466,7 @@ export function ResearchModelsPanel({
   mode: 'premarket' | 'dynamic';
   onSelectBrief?: (ticker: string) => void;
 }) {
-  const { isOwner } = useAuth();
+  const { isOwner, requestOwnerLogin } = useAuth();
   const [preMarket, setPreMarket] = useState<PreMarketReport | null>(null);
   const [dates, setDates] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -464,9 +476,6 @@ export function ResearchModelsPanel({
 
   const [dynamicData, setDynamicData] = useState<DynamicLiveResponse | null>(null);
   const [loadingDynamic, setLoadingDynamic] = useState(false);
-  const [dynSide, setDynSide] = useState<'bullish' | 'bearish'>('bullish');
-  const [countdownSec, setCountdownSec] = useState(60);
-
   const [backtest, setBacktest] = useState<BacktestResult | null>(null);
   const [loadingBacktest, setLoadingBacktest] = useState(false);
   const [banner, setBanner] = useState<{ msg: string; isErr?: boolean } | null>(null);
@@ -493,7 +502,7 @@ export function ResearchModelsPanel({
   }, []);
 
   const handleGeneratePreMarket = async () => {
-    if (!isOwner) return;
+    if (!isOwner) return requestOwnerLogin();
     setGeneratingPre(true);
     try {
       const { data } = await axios.post('/api/research/premarket/run', { force: true }, { timeout: 120000 });
@@ -512,8 +521,8 @@ export function ResearchModelsPanel({
     try {
       const { data } = await axios.get<DynamicLiveResponse>('/api/research/dynamic-live', { timeout: 25000 });
       setDynamicData(data);
-      setCountdownSec(data.refreshIntervalSec || 60);
     } catch (err: any) {
+      setDynamicData(null);
       notify(err.response?.data?.error || err.message, true);
     } finally {
       setLoadingDynamic(false);
@@ -541,13 +550,17 @@ export function ResearchModelsPanel({
   useEffect(() => {
     if (mode !== 'dynamic') return;
     void fetchDynamic();
-    const poll = window.setInterval(() => void fetchDynamic(), 60_000);
-    const tick = window.setInterval(() => setCountdownSec(c => (c > 1 ? c - 1 : 60)), 1000);
-    return () => {
-      window.clearInterval(poll);
-      window.clearInterval(tick);
-    };
   }, [mode, fetchDynamic]);
+
+  useEffect(() => {
+    if (mode !== 'dynamic' || loadingDynamic) return;
+    // Allow the server to collect the boundary minute before reading its ranking.
+    const next = dynamicData?.nextScanAt;
+    const delay = !dynamicData || (dynamicData.dataAsOf && !dynamicData.completedAt && next)
+      ? 15_000 : next ? Math.max(5000, next - Date.now() + 10_000) : 60_000;
+    const poll = window.setTimeout(() => void fetchDynamic(), delay);
+    return () => window.clearTimeout(poll);
+  }, [mode, fetchDynamic, dynamicData, loadingDynamic]);
 
   const preList = preMarket
     ? preSide === 'bullish'
@@ -564,7 +577,7 @@ export function ResearchModelsPanel({
           <span className="font-bold uppercase tracking-wider text-amber-300">View-Only Research</span>
           <span className="mx-2 text-amber-400/50">·</span>
           <span>
-            You can inspect every setup, entry/SL/target level, brief, chart, and backtest result. Executing orders or generating scans is restricted to <strong>{OWNER_EMAIL}</strong>.
+            You can inspect every setup, entry/SL/target level, brief, chart, and backtest result. Only the trading administrator can place orders or generate scans.
           </span>
         </div>
       )}
@@ -598,16 +611,14 @@ export function ResearchModelsPanel({
                     {dates.map(d => <option key={d} value={d}>{d}</option>)}
                   </select>
                 )}
-                {isOwner && (
-                  <button
+                <button
                     disabled={generatingPre}
                     onClick={handleGeneratePreMarket}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
                   >
                     {generatingPre ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
                     {generatingPre ? 'Scanning NSE Universe…' : 'Generate Fresh Scan'}
-                  </button>
-                )}
+                </button>
                 <button
                   disabled={loadingBacktest}
                   onClick={runBacktest}
@@ -757,30 +768,29 @@ export function ResearchModelsPanel({
                   forDate={preMarket?.forDate}
                   onInspectBrief={onSelectBrief}
                   onArmed={notify}
-                  canExecute={isOwner}
                 />
               ))}
             </div>
           )}
         </>
       ) : (
-        /* DYNAMIC LIVE TOP 10 (1-Minute Scanner) */
+        /* Dynamic intraday rankings */
         <>
           <div className="rounded-2xl border border-slate-800 bg-[#0a0a0a] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold text-white flex items-center gap-2">
                   <Zap className="h-5 w-5 text-cyan-400" />
-                  Dynamic Live Market Top 10 (1-Minute Refresh)
+                  Dynamic Live · Top 10 intraday stocks
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Re-ranks live market movers every 60 seconds with full ATR Stop Loss, Target 1, Target 2, Risk:Reward, and ₹5L position sizing.
+                  Every 30 minutes, ranks NSE and BSE stocks by trend, breakout strength and volume across 15 completed one-minute candles.
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300">
                   <Clock className="h-3.5 w-3.5" />
-                  Next 1m scan: {countdownSec}s
+                  {dynamicData?.nextScanAt ? 'Next scan ' + new Date(dynamicData.nextScanAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) + ' IST' : '30-minute scan'}
                 </span>
                 <button
                   disabled={loadingDynamic}
@@ -797,27 +807,13 @@ export function ResearchModelsPanel({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 border-t border-slate-800 pt-3">
                 <span>
                   Session: <strong className="text-white">{dynamicData.day || '—'}</strong> · Mode: <strong className="text-white">{dynamicData.intradayMode || 'Checking market'}</strong>
-                  {dynamicData.completedAt && ` · Updated ${new Date(dynamicData.completedAt).toLocaleTimeString('en-IN')}`}
+                  {dynamicData.completedAt && ` · Updated ${new Date(dynamicData.completedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'}`}
                 </span>
-                {dynamicData.running && <span className="text-amber-300">Scan running: {dynamicData.phase || 'Updating quotes…'}</span>}
+                {dynamicData.total > 0 && <span>Complete candle windows: {dynamicData.analyzed} / {dynamicData.total} exchange listings</span>}
               </div>
             )}
-
-            <div className="flex gap-2">
-              <button
-                onClick={() => setDynSide('bullish')}
-                className={`rounded-lg px-4 py-2 text-xs font-bold border ${dynSide === 'bullish' ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'border-slate-800 text-slate-400'}`}
-              >
-                Live Top 10 Bullish ({dynamicData?.bullish?.length ?? 0})
-              </button>
-              <button
-                onClick={() => setDynSide('bearish')}
-                className={`rounded-lg px-4 py-2 text-xs font-bold border ${dynSide === 'bearish' ? 'border-red-500/40 bg-red-500/15 text-red-300' : 'border-slate-800 text-slate-400'}`}
-              >
-                Live Top 10 Bearish ({dynamicData?.bearish?.length ?? 0})
-              </button>
-            </div>
           </div>
+          <IntradayStockSearch scanTime={dynamicData?.dataAsOf} />
 
           {dynamicData?.error && (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-300 flex items-center gap-2">
@@ -826,23 +822,22 @@ export function ResearchModelsPanel({
           )}
 
           {loadingDynamic && !dynamicData ? (
-            <div className="rounded-xl border border-slate-800 bg-[#0a0a0a] p-8 text-center text-sm text-slate-400">Scanning live market quotes…</div>
+            <div className="rounded-xl border border-slate-800 bg-[#0a0a0a] p-8 text-center text-sm text-slate-400">Reading the latest candle rankings…</div>
           ) : (
             <div className="space-y-3">
-              {(dynSide === 'bullish' ? dynamicData?.bullish : dynamicData?.bearish)?.map((pick) => (
+              {dynamicData?.picks.map((pick) => (
                 <PickDetailCard
                   key={`dyn-${pick.action}-${pick.ticker}`}
                   pick={pick}
                   sourceTag="DYNAMIC_LIVE"
                   forDate={dynamicData?.day || undefined}
-                  onInspectBrief={onSelectBrief}
                   onArmed={notify}
-                  canExecute={isOwner}
+                  canExecute={!!dynamicData?.acceptingOrders}
                 />
               ))}
-              {!(dynSide === 'bullish' ? dynamicData?.bullish?.length : dynamicData?.bearish?.length) && (
+              {!dynamicData?.picks.length && (
                 <div className="rounded-xl border border-slate-800 bg-[#0a0a0a] p-8 text-center text-sm text-slate-400">
-                  Live market ranker is collecting session quotes. Picks populate automatically every 60 seconds.
+                  No qualifying intraday setups for this scan. Each stock needs 15 consecutive completed candles and a volume-confirmed breakout.
                 </div>
               )}
             </div>

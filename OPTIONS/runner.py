@@ -2798,7 +2798,7 @@ def send_telegram_alert(idea):
                 "model_version": idea.get("telemetry_version", ""),
                 "strategy_name": idea.get("strategy", ""),
             }
-            resp = httpx.post(url, json=webhook_payload, timeout=2.0)
+            resp = httpx.post(url, json=webhook_payload, headers={"X-Terminal-Worker-Token": os.getenv("TERMINAL_WORKER_TOKEN", "")}, timeout=2.0)
             if resp.status_code == 200:
                 log.info("Webhook execution sent instantly for %s", contract)
             else:
@@ -2943,7 +2943,7 @@ def sync_close_to_backend(sig, exit_price, exit_reason="Engine Exit"):
                         "exitPrice": exit_price,
                         "exitReason": exit_reason
                     }
-                    httpx.post("http://localhost:4000/api/ledger/trade", json=close_payload, timeout=3.0)
+                    httpx.post("http://localhost:4000/api/ledger/trade", json=close_payload, headers={"X-Terminal-Worker-Token": os.getenv("TERMINAL_WORKER_TOKEN", "")}, timeout=3.0)
                     log.info("📢 Real-time backend exit sent for %s %s %s @ Rs.%.2f", 
                              sig.get("underlying"), sig.get("strike"), sig.get("option_type"), exit_price)
                     break
@@ -3966,7 +3966,7 @@ def main():
                                     "exitPrice": ot.get("currentLtp") or ot.get("entryPrice"),
                                     "exitReason": "Daily Max Loss Breaker"
                                 }
-                                httpx.post("http://localhost:4000/api/ledger/trade", json=close_payload, timeout=5.0)
+                                httpx.post("http://localhost:4000/api/ledger/trade", json=close_payload, headers={"X-Terminal-Worker-Token": os.getenv("TERMINAL_WORKER_TOKEN", "")}, timeout=5.0)
                                 log.info("Force Killed trade %s", ot.get("contractSymbol"))
                             except Exception as e:
                                 log.error("Failed to kill trade %s: %s", ot.get("id"), e)

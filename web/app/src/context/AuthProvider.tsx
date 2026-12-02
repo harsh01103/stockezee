@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { OwnerLoginDialog } from '@/features/auth/OwnerLoginDialog';
 import axios from 'axios';
 import {
   EMAIL_LINK_ERROR,
@@ -15,6 +16,7 @@ interface AuthContextType {
   session: { user: AuthUser } | null;
   user: AuthUser | null;
   isOwner: boolean;
+  requestOwnerLogin: () => void;
   loading: boolean;
   mode: AuthMode;
   /** True after the user opened a Supabase password-recovery link: show the "set new password" form. */
@@ -31,6 +33,7 @@ const AuthContext = createContext<AuthContextType>({
   session: null,
   user: null,
   isOwner: false,
+  requestOwnerLogin: () => {},
   loading: true,
   mode: authService.mode,
   recovery: false,
@@ -44,12 +47,19 @@ const AuthContext = createContext<AuthContextType>({
 export const useAuth = () => useContext(AuthContext);
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
+  const [ownerLoginOpen, setOwnerLoginOpen] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [recovery, setRecovery] = useState(OPENED_RECOVERY_LINK);
   const [justVerified, setJustVerified] = useState(false);
   // While a confirmation link is being turned into "verified, please log in", ignore the temporary session.
   const confirming = useRef(OPENED_CONFIRMATION_LINK);
+
+  useEffect(() => {
+    const prompt = () => setOwnerLoginOpen(true);
+    window.addEventListener('terminal-owner-login', prompt);
+    return () => window.removeEventListener('terminal-owner-login', prompt);
+  }, []);
 
   useEffect(() => {
     const id = axios.interceptors.request.use(async (config) => {
@@ -105,7 +115,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return {
       session: user ? { user } : null,
       user: activeUser,
-      isOwner: isOwnerEmail(activeUser?.email),
+      isOwner: authService.mode === 'supabase' && isOwnerEmail(activeUser?.email),
+      requestOwnerLogin: () => setOwnerLoginOpen(true),
       loading,
       mode: authService.mode,
       recovery,
@@ -121,5 +132,5 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     };
   }, [user, loading, recovery, justVerified, logout]);
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={value}>{children}{ownerLoginOpen && <OwnerLoginDialog onClose={() => setOwnerLoginOpen(false)} />}</AuthContext.Provider>;
 };

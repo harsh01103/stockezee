@@ -34,6 +34,7 @@ import { parseTelegramSignal } from "./services/signalParser.js";
 import { initAutoTrader, queueSignal, getPendingSignals, clearPendingSignals, removePendingSignals, getActiveTradeLtps, getDailyRisk, getQuoteHealth, resolveExitPrice } from "./services/autoTrader.js";
 import { startTelegramPoller } from "./services/telegramPoller.js";
 import { liveNewsHandler } from "./routes/liveNews.js";
+import { dynamicScanner } from "./services/compute/dynamicIntraday.js";
 import { equityPickScheduler } from "./services/compute/pickScheduler.js";
 import { getModelLedger } from "./services/modelLedger.js";
 import { equityTerminalRouter } from "./routes/equityTerminal.js";
@@ -294,7 +295,7 @@ app.get("/api/profile", async (req, res) => {
 
 app.get(["/api/upstox/status", "/api/dhan/status"], async (req, res) => {
     // 1. Check Dhan API Credentials if present
-    if (process.env.DHAN_ACCESS_TOKEN && process.env.DHAN_CLIENT_ID) {
+    if (req.path === '/api/dhan/status' && process.env.DHAN_ACCESS_TOKEN && process.env.DHAN_CLIENT_ID) {
         try {
             const dhanResp = await axios.get("https://api.dhan.co/v2/fundlimit", {
                 headers: {
@@ -316,8 +317,8 @@ app.get(["/api/upstox/status", "/api/dhan/status"], async (req, res) => {
         }
     }
 
-    // 2. Fallback to Upstox token check
-    const effectiveToken = process.env.UPSTOX_ACCESS_TOKEN || accessToken;
+    // Use the same Upstox credential as the market-data routes.
+    const effectiveToken = app.locals.researchToken();
     if (!effectiveToken) {
         return res.status(200).json({
             connected: false,
@@ -424,6 +425,7 @@ app.get('/api/options/dashboard', async (req, res) => {
         const data = await getOptionsDashboard(req.query.symbol || 'NIFTY', instruments, accessToken);
         res.json(data);
     } catch (error) {
+        if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
         res.status(error.status || 500).json({ error: error.message || 'Failed to load options dashboard' });
     }
 });
@@ -1131,6 +1133,7 @@ app.get('/api/live-news', liveNewsHandler);
 app.listen(PORT, process.env.API_BIND_HOST, () => {
     startTelegramPoller();
     equityPickScheduler.start(app.locals.researchToken);
+    dynamicScanner.start(app.locals.researchToken);
     preMarketScheduler.start(() => ({ supabase: researchSupabase }));
     equityAutoTrader.start(app.locals.researchToken);
     console.log(`✅ Backend running on http://localhost:${PORT}`);

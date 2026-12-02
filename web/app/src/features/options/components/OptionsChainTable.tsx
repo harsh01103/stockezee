@@ -311,7 +311,7 @@ export function OptionsChainTable({
               : "bg-white/[0.03] text-white/40 border-white/10 hover:text-white"
             }`}
         >
-          {filters.autoRefresh ? "● Live" : "○ Paused"}
+          {filters.autoRefresh ? "Auto-refresh on" : "Auto-refresh off"}
         </button>
 
         <div className="ml-auto text-caption text-white/30 font-medium tracking-wider">

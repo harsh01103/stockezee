@@ -1,11 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {listings,normalizeQuote,quoteStatus} from '../services/market/equityResearchMarket.js';
+import {gzipSync} from 'node:zlib';
+import {listings,marketSnapshots,normalizeQuote,quoteStatus} from '../services/market/equityResearchMarket.js';
 import {sessionPatterns,latestSession} from '../services/compute/intradayResearch.js';
 import {valueResearch} from '../services/compute/valueResearch.js';
 
 const day='2026-11-26';
 const at = clock => Date.parse(day+'T'+clock+':00+05:30');
+test('overlapping watchlists share in-flight broker quotes and map prices by instrument', async t => {
+    const stocks = [['TCS','INE467B01029'], ['RELIANCE','INE002A01018']].map(([symbol, isin]) => ({
+        segment:'NSE_EQ', trading_symbol:symbol, isin, instrument_key:'NSE_EQ|' + isin
+    }));
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async url => {
+        if (String(url).startsWith('https://assets.upstox.com/')) return new Response(gzipSync(JSON.stringify(stocks)));
+        requests.push(new URL(url).searchParams.get('instrument_key'));
+        const data = Object.fromEntries(stocks.map((s, i) => [s.trading_symbol, {
+            instrument_token:s.instrument_key, last_price:100 + i, net_change:1, last_trade_time:Date.now()
+        }]));
+        return Response.json({data});
+    });
+    const [both, one] = await Promise.all([
+        marketSnapshots(['RELIANCE.NS','TCS.NS'], 'test-token'),
+        marketSnapshots(['TCS.NS'], 'test-token'),
+    ]);
+    assert.deepEqual(both.map(s => s.quote.last), [101,100]);
+    assert.equal(one[0].quote.last,100);
+    assert.deepEqual(requests, [stocks.slice().reverse().map(s => s.instrument_key).join(',')]);
+});
 test('catalogue retains numeric-leading tickers and selects ordinary shares on the requested venue',()=>{
     const share={segment:'BSE_EQ',trading_symbol:'3MINDIA',isin:'INE470A01017',instrument_key:'BSE_EQ|INE470A01017',exchange_token:523395};
     const all=[share,{...share,isin:'INE470A07017'}, {...share, segment:'NSE_EQ'}];

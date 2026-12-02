@@ -126,7 +126,7 @@ test('Equity auto-trader executes armed trigger, trails SL at T1, and exits at T
     const notifications = [];
     const trader = createEquityAutoTrader({
         store,
-        fetchQuote: async (ticker) => ({ ticker, quote: { last: price, bid: price, ask: price } }),
+        fetchQuotes: async (tickers) => tickers.map(ticker => ({ ticker, quote: { last: price, bid: price, ask: price } })),
         marketOpenFn: () => true,
         notify: (msg) => notifications.push(msg),
         preMarketProvider: async () => null

@@ -6,6 +6,7 @@ const exchanges = ['NSE','BSE'];
 const index = {ticker:'^NSEI', symbol:'NIFTY 50', name:'NIFTY 50', venue:'NSE', key:'NSE_INDEX|Nifty 50'};
 const directories = new Map();
 const quotes = new Map();
+const pendingQuotes = new Map();
 const scans = new Map();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms).unref());
 const positive = n => Number.isFinite(n) && n > 0 ? n : null;
@@ -23,7 +24,7 @@ export function listings(rows, venue) {
     return [...found.values()].sort((a,b) => a.symbol.localeCompare(b.symbol));
 }
 
-async function directory(venue) {
+export async function directory(venue) {
     let cached = directories.get(venue);
     if (cached?.expires > Date.now()) return cached.promise;
     const promise = (async () => {
@@ -80,7 +81,8 @@ export function normalizeQuote(raw, source, checked = Date.now()) {
     const open = positive(broker ? raw.ohlc?.open : raw.regularMarketOpen);
     const high = positive(broker ? raw.ohlc?.high : raw.regularMarketDayHigh);
     const low = positive(broker ? raw.ohlc?.low : raw.regularMarketDayLow);
-    const prior = positive(broker ? Number.isFinite(raw.net_change) && last-raw.net_change : raw.regularMarketPreviousClose);
+    const prior = broker ? positive(raw.prev_close_price) ?? positive(Number.isFinite(raw.net_change) && last-raw.net_change)
+        : positive(raw.regularMarketPreviousClose);
     const location = high > low && low > 0 && last >= low && last <= high ? (last-low)/(high-low) : null;
     const pattern = location == null || !open ? 'Range unavailable' :
         location >= 0.8 && last > open ? 'Upper range' : location <= 0.2 && last < open ? 'Lower range' : 'Inside range';
@@ -107,10 +109,22 @@ let brokerCooldown = 0;
 async function updateQuotes(stocks, token,selected=false) {
     const needed = stocks.filter(s => {
         const record=quotes.get(s.key);
-        const ttl=selected && token && record?.quote?.source==='Upstox' && !record.failed ? 1000 : 20000;
+        const ttl=selected && token && record?.quote?.source==='Upstox' && !record.failed ? 3000 : 20000;
         return (record?.checked ?? 0)<Date.now()-ttl;
     });
     if (!needed.length) return;
+    const missing = needed.filter(s => !pendingQuotes.has(s.key));
+    if (missing.length) {
+        const refresh = fetchQuotes(missing, token).finally(() => {
+            for (const s of missing) pendingQuotes.delete(s.key);
+        });
+        for (const s of missing) pendingQuotes.set(s.key, refresh);
+    }
+    const results = await Promise.all(new Set(needed.map(s => pendingQuotes.get(s.key))));
+    return results.some(Boolean);
+}
+
+async function fetchQuotes(needed, token) {
     const updated = new Set();
     const save = (s, data, source) => {
         const q = data && normalizeQuote(data, source);
@@ -122,10 +136,17 @@ async function updateQuotes(stocks, token,selected=false) {
     };
     if (token && Date.now() >= brokerCooldown) {
         try {
-            const url = new URL('https://api.upstox.com/v2/market-quote/quotes');
+            const url = new URL('https://api.upstox.com/v3/market-quote/quotes');
             url.searchParams.set('instrument_key',needed.map(s=>s.key).join(','));
             const r = await fetch(url,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(6500)});
-            if (!r.ok) { brokerCooldown=Date.now()+60000; throw new Error('Broker feed unavailable'); }
+            if (!r.ok) {
+                if ([401,403,429].includes(r.status)) {
+                    const hint = r.headers.get('retry-after');
+                    const delay = Number.isFinite(Number(hint)) ? Number(hint) * 1000 : Date.parse(hint) - Date.now();
+                    brokerCooldown = Math.max(brokerCooldown, Date.now() + (delay > 0 ? delay : 60000));
+                }
+                throw new Error('Broker feed unavailable');
+            }
             const records = new Map(Object.values((await r.json()).data ?? {}).map(q=>[q.instrument_token,q]));
             for (const s of needed) save(s,records.get(s.key),'Upstox');
         } catch { /* Continue with venue-specific public quotes. */ }
@@ -162,12 +183,13 @@ function sweep(venue, stocks, token) {
     const state = {running:true,checked:0,returned:0,started:new Date().toISOString(),next:0};
     scans.set(venue,state);
     state.done=(async () => {
-        for (let i=0; i<stocks.length; i+=60) {
-            const batch = stocks.slice(i,i+60);
+        // Both venue sweeps share the quote quota with interactive terminals.
+        for (let i=0; i<stocks.length; i+=120) {
+            const batch = stocks.slice(i,i+120);
             const failed = await updateQuotes(batch,token);
             state.checked += batch.length;
             state.returned += batch.filter(s=>quotes.get(s.key)?.quote && !quotes.get(s.key)?.failed).length;
-            await sleep(failed ? 3500 : 850);
+            await sleep(failed ? 6000 : 4000);
         }
         return stocks.map(snapshot);
     })().catch(()=>{state.error='Market sweep interrupted';return [];}).finally(()=>{
@@ -217,4 +239,11 @@ export async function marketSnapshot(ticker, token) {
     if (!stock) return null;
     await updateQuotes([stock],token,true);
     return snapshot(stock);
+}
+
+export async function marketSnapshots(tickers, token) {
+    const listings = await Promise.allSettled(tickers.map(lookupEquity));
+    const stocks = listings.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []);
+    await updateQuotes([...new Map(stocks.map(s => [s.key, s])).values()], token, true);
+    return stocks.map(snapshot);
 }

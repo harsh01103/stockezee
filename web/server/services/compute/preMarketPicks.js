@@ -1,3 +1,5 @@
+import { buildTradeLevels } from './equityTradeLevels.js';
+export { buildTradeLevels } from './equityTradeLevels.js';
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,19 +16,14 @@ import { PatternEngine } from './patternEngine.js';
 import { FundamentalEngine } from './fundamentalEngine.js';
 import { annualAccounts, valueResearch } from './valueResearch.js';
 import { shareNews } from '../news/shareNews.js';
-import { calculateEquityCharges } from '../equityLedgerService.js';
 import { loadSeries } from '../../routes/researchBrief.js';
 
 const { ADX } = ti;
-const TICK = 0.05;
-const roundTick = p => Number((Math.round(p / TICK) * TICK).toFixed(2));
 const round1 = n => Math.round(n * 10) / 10;
 const round2 = n => Math.round(n * 100) / 100;
 const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, v));
 
 const DEFAULT_CAPITAL = 500_000;
-const RISK_PER_TRADE_PCT = 0.0125; // 1.25% = ₹6,250 institutional max risk per trade
-const MAX_CAPITAL_PER_TRADE = 60_000; // 12% of ₹5L max single-stock exposure
 const MAX_PER_SECTOR = 2; // Diversification cap: max 2 stocks per sector in Top 10
 
 const PREMARKET_DIR = process.env.PREMARKET_PICKS_DIR
@@ -522,115 +519,6 @@ export function scoreGrahamFundamentals(lastClose, financials, valuation) {
     };
 }
 
-export function buildTradeLevels({
-    direction,
-    lastClose,
-    atr20,
-    resistance,
-    support,
-    last10Low,
-    last10High,
-    capital = DEFAULT_CAPITAL
-}) {
-    const safeAtr = Math.max(lastClose * 0.01, Math.min(lastClose * 0.05, atr20 || lastClose * 0.02));
-    // Calibrated single-session intraday risk band: 0.8%–2.4% stop so T1/T2 stay reachable intraday
-    const intraRisk = Math.min(lastClose * 0.024, Math.max(lastClose * 0.008, 0.85 * safeAtr));
-    const executionRules = {
-        confirmWindow: 'Confirm 09:15–09:30 ORB + VWAP alignment before order fill',
-        maxSlippagePct: 0.1,
-        trailRule: 'Book 50% at T1 and move Stop Loss to cost (breakeven)',
-        mandatoryExit: 'Exit intraday MIS exposure by 15:18 IST'
-    };
-
-    if (direction === 'SHORT') {
-        const nearBreak = lastClose > support && (lastClose - support) / lastClose <= 0.018;
-        const entryTrigger = roundTick(nearBreak ? support : lastClose * 0.999);
-        const rawStop = last10High && last10High > entryTrigger && (last10High - entryTrigger) <= intraRisk * 1.15
-            ? last10High
-            : entryTrigger + intraRisk;
-        const stopLoss = roundTick(Math.min(entryTrigger * 1.026, Math.max(entryTrigger * 1.008, rawStop)));
-        const riskPerShare = Math.max(TICK, round2(stopLoss - entryTrigger));
-        const entryMax = roundTick(Math.max(TICK, entryTrigger - Math.max(TICK, 0.35 * riskPerShare)));
-        const target1 = roundTick(Math.max(TICK, entryTrigger - 1.6 * riskPerShare));
-        const target2 = roundTick(Math.max(TICK, entryTrigger - 2.6 * riskPerShare));
-        const riskBudget = capital * RISK_PER_TRADE_PCT;
-        const suggestedQty = Math.max(1, Math.min(
-            Math.floor(riskBudget / riskPerShare),
-            Math.floor(Math.min(MAX_CAPITAL_PER_TRADE, capital * 0.12) / entryTrigger)
-        ));
-        const entryChg = calculateEquityCharges(entryTrigger, suggestedQty, 'SELL', 'INTRADAY').total;
-        const t1Chg = calculateEquityCharges(target1, suggestedQty, 'BUY', 'INTRADAY').total;
-        const t2Chg = calculateEquityCharges(target2, suggestedQty, 'BUY', 'INTRADAY').total;
-        return {
-            direction: 'SHORT',
-            action: 'SELL',
-            product: 'INTRADAY',
-            entryTrigger,
-            entryMax,
-            stopLoss,
-            stopPct: round2((riskPerShare / entryTrigger) * 100),
-            target1,
-            target1Pct: round2(((entryTrigger - target1) / entryTrigger) * 100),
-            target2,
-            target2Pct: round2(((entryTrigger - target2) / entryTrigger) * 100),
-            riskPerShare,
-            riskReward: 1.6,
-            riskRewardT2: 2.6,
-            suggestedQty,
-            capitalRequired: round2(suggestedQty * entryTrigger * 0.25),
-            notionalValue: round2(suggestedQty * entryTrigger),
-            maxRiskRs: round2(suggestedQty * riskPerShare),
-            estimatedChargesRs: round2(entryChg + t1Chg),
-            netProfitAtT1Rs: round2((entryTrigger - target1) * suggestedQty - entryChg - t1Chg),
-            netProfitAtT2Rs: round2((entryTrigger - target2) * suggestedQty - entryChg - t2Chg),
-            executionRules
-        };
-    }
-
-    const nearBreakout = lastClose < resistance && (resistance - lastClose) / lastClose <= 0.018;
-    const entryTrigger = roundTick(nearBreakout ? resistance : lastClose * 1.001);
-    const rawStop = last10Low && last10Low < entryTrigger && (entryTrigger - last10Low) <= intraRisk * 1.15
-        ? last10Low
-        : entryTrigger - intraRisk;
-    const stopLoss = roundTick(Math.max(entryTrigger * 0.974, Math.min(entryTrigger * 0.992, rawStop)));
-    const riskPerShare = Math.max(TICK, round2(entryTrigger - stopLoss));
-    const entryMax = roundTick(entryTrigger + Math.max(TICK, 0.35 * riskPerShare));
-    const target1 = roundTick(entryTrigger + 1.6 * riskPerShare);
-    const target2 = roundTick(entryTrigger + 2.6 * riskPerShare);
-    const riskBudget = capital * RISK_PER_TRADE_PCT;
-    const suggestedQty = Math.max(1, Math.min(
-        Math.floor(riskBudget / riskPerShare),
-        Math.floor(Math.min(MAX_CAPITAL_PER_TRADE, capital * 0.12) / entryTrigger)
-    ));
-    const entryChg = calculateEquityCharges(entryTrigger, suggestedQty, 'BUY', 'INTRADAY').total;
-    const t1Chg = calculateEquityCharges(target1, suggestedQty, 'SELL', 'INTRADAY').total;
-    const t2Chg = calculateEquityCharges(target2, suggestedQty, 'SELL', 'INTRADAY').total;
-    return {
-        direction: 'LONG',
-        action: 'BUY',
-        product: 'INTRADAY',
-        entryTrigger,
-        entryMax,
-        stopLoss,
-        stopPct: round2((riskPerShare / entryTrigger) * 100),
-        target1,
-        target1Pct: round2(((target1 - entryTrigger) / entryTrigger) * 100),
-        target2,
-        target2Pct: round2(((target2 - entryTrigger) / entryTrigger) * 100),
-        riskPerShare,
-        riskReward: 1.6,
-        riskRewardT2: 2.6,
-        suggestedQty,
-        capitalRequired: round2(suggestedQty * entryTrigger),
-        notionalValue: round2(suggestedQty * entryTrigger),
-        maxRiskRs: round2(suggestedQty * riskPerShare),
-        estimatedChargesRs: round2(entryChg + t1Chg),
-        netProfitAtT1Rs: round2((target1 - entryTrigger) * suggestedQty - entryChg - t1Chg),
-        netProfitAtT2Rs: round2((target2 - entryTrigger) * suggestedQty - entryChg - t2Chg),
-        executionRules
-    };
-}
-
 async function resolveCandidateTickers() {
     const tickers = new Set();
     // Always prioritize verified blue-chip & liquid NSE F&O leaders first
@@ -988,80 +876,6 @@ export async function enrichDynamicPick(pickRow, { supabase = null, capital = DE
     if (dynamicEnrichCache.size >= 150) dynamicEnrichCache.delete(dynamicEnrichCache.keys().next().value);
     dynamicEnrichCache.set(cacheKey, { data, expires: Date.now() + 55_000 });
     return data;
-}
-
-export async function getDynamicLiveTop10({ supabase = null, capital = DEFAULT_CAPITAL, token } = {}) {
-    void equityPickScheduler.tick(token);
-    const feed = equityPickScheduler.status();
-    const report = feed.result;
-    if (!report) {
-        return {
-            running: feed.running,
-            phase: feed.phase,
-            day: null,
-            completedAt: null,
-            intradayMode: null,
-            refreshIntervalSec: 60,
-            bullish: [],
-            bearish: [],
-            error: feed.error
-        };
-    }
-
-    const isTradableIntra = (r) => {
-        if (!r || !(r.price >= 50) || (r.turnoverCrore != null && r.turnoverCrore < 15)) return false;
-        const ev = (r.evidence || []).join(' ');
-        const mChange = ev.match(/Previous close\s+([+-]?\d+(?:\.\d+)?)%/i);
-        const mLoc = ev.match(/Range position\s+([+-]?\d+(?:\.\d+)?)%/i);
-        const chg = mChange ? Math.abs(Number(mChange[1])) : 0;
-        const loc = mLoc ? Number(mLoc[1]) : 50;
-        // Skip locked upper/lower circuit moves (>=4.8% pinned at session high or low)
-        if (chg >= 4.8 && (loc >= 98 || loc <= 2)) return false;
-        return true;
-    };
-
-    const rawBull = (report.intraday?.bullish ?? []).filter(isTradableIntra);
-    const seenBull = new Set(rawBull.map(r => r.ticker));
-    const bullFill = rawBull.length < 10
-        ? (report.investment?.bullish ?? []).filter(r => r.price >= 50 && !seenBull.has(r.ticker))
-        : [];
-    const bullCandidates = [...rawBull, ...bullFill].slice(0, 10);
-
-    const rawBearIntra = (report.intraday?.bearish ?? []).filter(isTradableIntra);
-    const seenBear = new Set(rawBearIntra.map(r => r.ticker));
-    const bearFill = rawBearIntra.length < 10
-        ? (report.investment?.bearish ?? []).filter(r => r.price >= 50 && !seenBear.has(r.ticker))
-        : [];
-    const bearCandidates = [...rawBearIntra, ...bearFill].slice(0, 10);
-
-    async function enrichBatch(rows) {
-        const out = [];
-        for (let i = 0; i < rows.length; i += 5) {
-            const batch = rows.slice(i, i + 5);
-            const enriched = await Promise.all(
-                batch.map(row => enrichDynamicPick(row, { supabase, capital, includeNews: false }).catch(() => null))
-            );
-            out.push(...enriched.filter(Boolean));
-        }
-        return out.map((item, idx) => ({ rank: idx + 1, ...item }));
-    }
-
-    const [bullish, bearish] = await Promise.all([
-        enrichBatch(bullCandidates),
-        enrichBatch(bearCandidates)
-    ]);
-
-    return {
-        running: feed.running,
-        phase: feed.phase,
-        day: report.day,
-        completedAt: report.completedAt,
-        intradayMode: report.intradayMode,
-        refreshIntervalSec: 60,
-        bullish,
-        bearish,
-        error: feed.error
-    };
 }
 
 export function createPreMarketScheduler({

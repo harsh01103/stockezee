@@ -12,9 +12,10 @@ function makeMockResponses() {
         '/v2/option/contract': {
             data: [{ expiry: '2026-12-03', underlying_key: 'NSE_INDEX|Nifty 50' }],
         },
-        '/v2/market-quote/quotes': {
+        '/v3/market-quote/ohlc': {
             data: {
-                'NSE_INDEX:Nifty 50': { last_price: 24250, ohlc: { open: 24180, high: 24280, low: 24150, close: 24190 }, volume: 120000 },
+                'NSE_INDEX:India VIX': { instrument_token: 'NSE_INDEX|India VIX', last_price: 13.25 },
+                'NSE_INDEX:Nifty 50': { instrument_token: 'NSE_INDEX|Nifty 50', last_price: 24250, live_ohlc: { open: 24180, high: 24280, low: 24150, volume: 120000 }, prev_ohlc: { close: 24190 } },
             },
         },
         '/v2/option/chain': {
@@ -47,7 +48,7 @@ test('optionsService deduplicates concurrent calls, caches contracts, and falls 
         }
         calls.push(url);
         if (url.includes('/v2/option/contract')) return { data: responses['/v2/option/contract'] };
-        if (url.includes('/v2/market-quote/quotes')) return { data: responses['/v2/market-quote/quotes'] };
+        if (url.includes('/v3/market-quote/ohlc')) return { data: responses['/v3/market-quote/ohlc'] };
         if (url.includes('/v2/option/chain')) return { data: responses['/v2/option/chain'] };
         throw new Error(`Unexpected url: ${url}`);
     });
@@ -67,6 +68,9 @@ test('optionsService deduplicates concurrent calls, caches contracts, and falls 
         const dash = await getOptionsDashboard('NIFTY', [], 'test-token');
         assert.equal(dash.expiry, '2026-12-03');
         assert.equal(dash.quote.price, 24250);
+        assert.equal(dash.quote.change, 60);
+        assert.equal(dash.quote.volume, 120000);
+        assert.equal(dash.vix, '13.25');
     } finally {
         __setUpstoxHttpClientForTests(null);
         __resetOptionsCacheForTests();
@@ -82,14 +86,14 @@ test('optionsService enters cooldown when cold Upstox requests return 429', asyn
         const err = new Error('Too Many Requests');
         err.response = {
             status: 429,
-            headers: { 'retry-after': '5' },
+            headers: { 'retry-after': '120' },
             data: { errors: [{ message: 'Too Many Request Sent' }] },
         };
         throw err;
     });
 
     try {
-        await assert.rejects(() => getOptionsDashboard('NIFTY', [], 'test-token'), /rate-limited/i);
+        await assert.rejects(() => getOptionsDashboard('NIFTY', [], 'test-token'), { status: 429, retryAfter: 120 });
         assert.equal(hitCount, 1);
 
         // Second immediate call uses cooldown without hitting upstream again

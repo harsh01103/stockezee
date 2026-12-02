@@ -30,6 +30,16 @@ async function authHeaders(extra: Record<string, string> = {}): Promise<Record<s
   return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
 }
 
+export class OptionsApiError extends Error {
+  readonly status: number;
+  readonly retryAfterMs: number;
+  constructor(message: string, status: number, retryAfterMs: number) {
+    super(message);
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
 async function requestJson<T>(input: string) {
   const response = await fetch(input, { headers: await authHeaders() });
   if (!response.ok) {
@@ -42,7 +52,8 @@ async function requestJson<T>(input: string) {
     } catch {
       // Keep the default message.
     }
-    throw new Error(message);
+    const retryAfter = Number(response.headers.get('Retry-After')) || 0;
+    throw new OptionsApiError(message, response.status, retryAfter * 1000);
   }
   return (await response.json()) as T;
 }

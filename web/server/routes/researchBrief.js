@@ -1,3 +1,4 @@
+import { dynamicScanner, researchIntraday } from '../services/compute/dynamicIntraday.js';
 import { Router } from 'express';
 import {shareNews} from '../services/news/shareNews.js';
 import YahooFinance from 'yahoo-finance2';
@@ -13,8 +14,7 @@ import {
     generatePreMarketTop10,
     listPreMarketDates,
     readPreMarketReport,
-    preMarketScheduler,
-    getDynamicLiveTop10
+    preMarketScheduler
 } from '../services/compute/preMarketPicks.js';
 import { runLiveWalkForwardBacktest } from '../services/compute/equityBacktest.js';
 import { createOwnerGuard } from '../services/ownerAuth.js';
@@ -144,12 +144,16 @@ export function researchBriefRouter(supabase) {
             res.status(500).json({ error: err.message });
         }
     });
-    router.get('/dynamic-live', async (req, res) => {
+    router.get('/dynamic-live', (_req, res) => {
+        res.set('Cache-Control', 'no-store').json(dynamicScanner.status());
+    });
+    router.get('/dynamic-live/:ticker', async (req, res) => {
         try {
-            const data = await getDynamicLiveTop10({ supabase, token: req.app.locals.researchToken });
-            res.set('Cache-Control', 'no-store').json(data);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
+            const study = await researchIntraday(req.params.ticker.trim().toUpperCase(), req.app.locals.researchToken?.());
+            if (!study) return res.status(404).json({ error: 'No matching NSE or BSE share' });
+            res.set('Cache-Control', 'no-store').json(study);
+        } catch {
+            res.status(503).json({ error: 'Minute candles are unavailable for this listing.' });
         }
     });
     router.get('/backtest', async (_req, res) => {

@@ -11,7 +11,7 @@ function createMockSupabase(tokenToEmail) {
             async getUser(token) {
                 const email = tokenToEmail[token];
                 if (!email) return { data: { user: null }, error: { message: 'Invalid token' } };
-                return { data: { user: { id: `id-${email}`, email } }, error: null };
+                return { data: { user: { id: `id-${email}`, email_confirmed_at: "2026-01-01", email } }, error: null };
             },
         },
     };
@@ -88,7 +88,13 @@ test('createOwnerGuard enforces owner email on strict routes and allows view-onl
     });
 });
 
-test('createOwnerGuard allowLocalWorker allows unproxied loopback worker but blocks proxied or browser-origin requests', async () => {
+test('createOwnerGuard allowLocalWorker requires worker credentials and rejects forwarded worker requests', async (t) => {
+    const old = process.env.TERMINAL_WORKER_TOKEN;
+    process.env.TERMINAL_WORKER_TOKEN = 'test-worker-secret';
+    t.after(() => {
+        if (old === undefined) delete process.env.TERMINAL_WORKER_TOKEN;
+        else process.env.TERMINAL_WORKER_TOKEN = old;
+    });
     const mockSupabase = createMockSupabase({
         'owner-tok': 'hajmera011@gmail.com',
         'guest-tok': 'other@gmail.com',
@@ -101,13 +107,17 @@ test('createOwnerGuard allowLocalWorker allows unproxied loopback worker but blo
     });
 
     await withApp(app, async (base) => {
-        // Direct loopback call from Python runner (no forwarded/origin headers, no Authorization) -> 200
+        // Direct loopback call from Python runner (no worker credential) -> 401
         const workerRes = await fetch(`${base}/api/ledger/trade`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'OPEN' }),
         });
-        assert.equal(workerRes.status, 200);
+        assert.equal(workerRes.status, 401);
+        const trusted = await fetch(`${base}/api/ledger/trade`, {
+            method: 'POST', headers: { 'X-Terminal-Worker-Token': 'test-worker-secret' },
+        });
+        assert.equal(trusted.status, 200);
 
         // Proxied request (e.g. Caddy X-Forwarded-For) without token -> 401
         const proxiedRes = await fetch(`${base}/api/ledger/trade`, {
@@ -116,6 +126,7 @@ test('createOwnerGuard allowLocalWorker allows unproxied loopback worker but blo
                 'Content-Type': 'application/json',
                 'X-Forwarded-For': '203.0.113.9',
                 'X-Forwarded-Proto': 'https',
+                'X-Terminal-Worker-Token': 'test-worker-secret',
             },
             body: JSON.stringify({ action: 'OPEN' }),
         });
