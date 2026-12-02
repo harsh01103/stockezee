@@ -556,8 +556,8 @@ export function ResearchModelsPanel({
     if (mode !== 'dynamic' || loadingDynamic) return;
     // Allow the server to collect the boundary minute before reading its ranking.
     const next = dynamicData?.nextScanAt;
-    const delay = !dynamicData || (dynamicData.dataAsOf && !dynamicData.completedAt && next)
-      ? 15_000 : next ? Math.max(5000, next - Date.now() + 10_000) : 60_000;
+    const delay = !dynamicData || dynamicData.running || (dynamicData.dataAsOf && !dynamicData.completedAt && next)
+      ? 10_000 : next ? Math.max(5000, next - Date.now() + 10_000) : 60_000;
     const poll = window.setTimeout(() => void fetchDynamic(), delay);
     return () => window.clearTimeout(poll);
   }, [mode, fetchDynamic, dynamicData, loadingDynamic]);

@@ -1,3 +1,6 @@
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import YahooFinance from 'yahoo-finance2';
 import { directory, indiaDay, lookupEquity } from '../market/equityResearchMarket.js';
 import { buildTradeLevels } from './equityTradeLevels.js';
@@ -5,6 +8,7 @@ import { buildTradeLevels } from './equityTradeLevels.js';
 const minute = 60_000;
 const cycle = 30 * minute;
 const yahoo = new YahooFinance();
+const DEFAULT_BARS_FILE = fileURLToPath(new URL('../../data/dynamic_bars.json', import.meta.url));
 
 export function freshDynamicQuote(quote, now = Date.now()) {
     const age = now - Date.parse(quote?.asOf);
@@ -103,9 +107,119 @@ async function minuteBatch(stocks, token) {
     return Object.values(await brokerData('market-quote/ohlc?' + params, token));
 }
 
-export function createDynamicScanner({ clock = Date.now, listings = directory, readBatch = minuteBatch } = {}) {
+async function stockIntraday(key, token) {
+    const data = await brokerData('historical-candle/intraday/' + encodeURIComponent(key) + '/minutes/1', token);
+    return (data.candles || []).map(([date, open, high, low, close, volume]) => [Date.parse(date), { open, high, low, close, volume }]);
+}
+
+export function createDynamicScanner({
+    clock = Date.now,
+    listings = directory,
+    readBatch = minuteBatch,
+    readIntraday = null,
+    barsFile = null,
+    backfillLimit = 400,
+    backfillDelayMs = 300,
+} = {}) {
     const bars = new Map();
-    let report, attempted = 0, running = false, error = null, collectionDay, timer;
+    let report, attempted = 0, running = false, backfilling = false, loaded = !barsFile, error = null;
+    let collectionDay, backfilledCutoff = 0, lastSaved = 0, timer;
+
+    async function loadCachedBars(day) {
+        if (!barsFile || loaded) return;
+        loaded = true;
+        try {
+            const saved = JSON.parse(await readFile(barsFile, 'utf8'));
+            if (saved?.day !== day || !saved.bars) return;
+            for (const [key, entries] of Object.entries(saved.bars)) {
+                if (!Array.isArray(entries)) continue;
+                const map = new Map();
+                for (const [ts, bar] of entries) {
+                    if (Number.isFinite(ts) && bar && validBar(bar)) map.set(ts, bar);
+                }
+                if (map.size) bars.set(key, map);
+            }
+            collectionDay = day;
+        } catch { /* Missing or unreadable cache simply starts empty. */ }
+    }
+
+    async function persistCachedBars(day, force = false) {
+        if (!barsFile) return;
+        const now = clock();
+        if (!force && now - lastSaved < 3 * minute) return;
+        lastSaved = now;
+        try {
+            const snapshot = {};
+            for (const [key, history] of bars.entries()) {
+                const entries = Array.from(history.entries()).sort((a, b) => a[0] - b[0]).slice(-25);
+                if (entries.length) snapshot[key] = entries;
+            }
+            await mkdir(path.dirname(barsFile), { recursive: true });
+            const tmp = barsFile + '.tmp';
+            await writeFile(tmp, JSON.stringify({ day, bars: snapshot }), 'utf8');
+            await rename(tmp, barsFile);
+        } catch { /* Persistence failure must not interrupt live scanning. */ }
+    }
+
+    function evaluateReport(stocks, targetCutoff) {
+        const studies = stocks.map(s => studyWindow(s, bars.get(s.key), targetCutoff));
+        return {
+            cutoff: targetCutoff,
+            completedAt: new Date(clock()).toISOString(),
+            total: stocks.length,
+            analyzed: studies.filter(s => s.count === 15).length,
+            picks: topTen(studies.flatMap(s => s.signal ? [s.signal] : [])),
+        };
+    }
+
+    async function backfillWindow(stocks, targetCutoff, token, day) {
+        if (!readIntraday || backfilling || backfilledCutoff === targetCutoff) return;
+        backfilling = true;
+        backfilledCutoff = targetCutoff;
+        try {
+            const turnoverOf = (s) => {
+                const hist = bars.get(s.key);
+                if (!hist?.size) return s.venue === 'NSE' ? 0.1 : 0;
+                let latestTs = 0, latestBar = null;
+                for (const [ts, b] of hist.entries()) if (ts > latestTs) { latestTs = ts; latestBar = b; }
+                return (latestBar?.close || 0) * Math.max(latestBar?.volume || 0, 1);
+            };
+            const seen = new Set();
+            const candidates = [...stocks]
+                .sort((a, b) => turnoverOf(b) - turnoverOf(a))
+                .filter(s => {
+                    const id = s.isin || s.ticker;
+                    if (seen.has(id)) return false;
+                    seen.add(id);
+                    return true;
+                })
+                .slice(0, backfillLimit);
+            const floorTs = targetCutoff - 20 * minute;
+            const paceMs = backfillDelayMs;
+            for (let i = 0; i < candidates.length; i += 8) {
+                const slice = candidates.slice(i, i + 8);
+                const res = await Promise.allSettled(slice.map(async s => ({ key: s.key, rows: await readIntraday(s.key, token) })));
+                for (const item of res) {
+                    if (item.status !== 'fulfilled') continue;
+                    const { key, rows } = item.value;
+                    if (!bars.has(key)) bars.set(key, new Map());
+                    const history = bars.get(key);
+                    for (const [ts, bar] of rows) {
+                        if (ts >= floorTs && ts < targetCutoff + cycle && validBar(bar)) history.set(ts, bar);
+                    }
+                    while (history.size > 35) history.delete(Math.min(...history.keys()));
+                }
+                if (paceMs > 0 && i + 8 < candidates.length) await new Promise(r => setTimeout(r, paceMs));
+            }
+            const nextReport = evaluateReport(stocks, targetCutoff);
+            if (nextReport.analyzed > (report?.analyzed ?? 0)) report = nextReport;
+            await persistCachedBars(day, true);
+        } catch (err) {
+            error = error || err?.message || null;
+        } finally {
+            backfilling = false;
+        }
+    }
 
     async function fetchBatchWithRetry(group, token) {
         try {
@@ -123,7 +237,8 @@ export function createDynamicScanner({ clock = Date.now, listings = directory, r
         running = true;
         attempted = end;
         try {
-            if (day !== collectionDay) { bars.clear(); report = null; collectionDay = day; }
+            await loadCachedBars(day);
+            if (day !== collectionDay) { bars.clear(); report = null; backfilledCutoff = 0; collectionDay = day; }
             const token = getToken?.();
             if (!token) throw new Error('A connected Upstox market-data session is required for the exchange-wide scan.');
             const stocks = (await Promise.all(['NSE', 'BSE'].map(listings))).flat();
@@ -151,17 +266,18 @@ export function createDynamicScanner({ clock = Date.now, listings = directory, r
                         const history = bars.get(key);
                         if (backfill) history.set(backfill.ts, backfill);
                         if (closed) history.set(closed.ts, closed);
-                        while (history.size > 30) history.delete(Math.min(...history.keys()));
+                        while (history.size > 35) history.delete(Math.min(...history.keys()));
                     }
                 }
             }
             error = failures.length ? String(failures[0]?.message || 'Some candle batches were unavailable') : null;
             if (cutoff && report?.cutoff !== cutoff) {
-                const studies = stocks.map(s => studyWindow(s, bars.get(s.key), cutoff));
-                report = { cutoff, completedAt: new Date(clock()).toISOString(), total: stocks.length,
-                    analyzed: studies.filter(s => s.count === 15).length,
-                    picks: topTen(studies.flatMap(s => s.signal ? [s.signal] : [])) };
+                report = evaluateReport(stocks, cutoff);
+                if (report.analyzed === 0 && readIntraday && backfilledCutoff !== cutoff) {
+                    void backfillWindow(stocks, cutoff, token, day);
+                }
             }
+            await persistCachedBars(day);
         } catch (err) { error = err.message; }
         finally { running = false; }
     }
@@ -177,7 +293,7 @@ export function createDynamicScanner({ clock = Date.now, listings = directory, r
             completedAt: current?.completedAt ?? null,
             dataAsOf: cutoff ? new Date(cutoff).toISOString() : null, acceptingOrders,
             nextScanAt: next, refreshIntervalSec: 1800, total: current?.total ?? 0, analyzed: current?.analyzed ?? 0,
-            running, error: collectionDay === day ? error : null,
+            running: running || backfilling, error: collectionDay === day ? error : null,
             intradayMode: inSession ? 'Regular session' : 'Market closed' };
     }
 
@@ -197,7 +313,7 @@ export function createDynamicScanner({ clock = Date.now, listings = directory, r
     return { tick, start, status, confirmed, stop() { clearInterval(timer); timer = null; } };
 }
 
-export const dynamicScanner = createDynamicScanner();
+export const dynamicScanner = createDynamicScanner({ readIntraday: stockIntraday, barsFile: DEFAULT_BARS_FILE });
 
 function reviewSession(stock, history, latest) {
     const { cutoff, open } = session(latest);
@@ -221,8 +337,7 @@ export async function researchIntraday(ticker, token, now = Date.now()) {
     let bars, source;
     try {
         if (!token) throw new Error('Broker session unavailable');
-        const data = await brokerData('historical-candle/intraday/' + encodeURIComponent(stock.key) + '/minutes/1', token);
-        bars = data.candles.map(([date, open, high, low, close, volume]) => [Date.parse(date), { open, high, low, close, volume }]);
+        bars = await stockIntraday(stock.key, token);
         if (!bars.length) throw new Error('No broker candles available');
         source = 'Upstox';
     } catch {

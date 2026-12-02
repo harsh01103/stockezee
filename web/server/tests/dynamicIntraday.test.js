@@ -135,3 +135,20 @@ test('collector accepts unrotated live_ohlc at end-minute and retries transient 
     assert.equal(report.picks.length, 1);
     assert.equal(report.error, null);
 });
+
+test('mid-session startup backfills current cutoff when analyzed is 0', async () => {
+    let now = cutoff + minute;
+    const scanner = createDynamicScanner({
+        clock: () => now,
+        listings: async venue => venue === 'NSE' ? [nse] : [],
+        readBatch: async stocks => stocks.map(s => ({ instrument_token: s.key, prev_ohlc: candle(14), live_ohlc: candle(15) })),
+        readIntraday: async () => Array.from({ length: 15 }, (_, i) => [open + i * minute, candle(i)]),
+        backfillDelayMs: 0,
+    });
+    await scanner.tick(() => 'test');
+    await new Promise(r => setTimeout(r, 20));
+    const report = scanner.status();
+    assert.equal(report.analyzed, 1);
+    assert.equal(report.picks.length, 1);
+    assert.equal(report.picks[0].ticker, nse.ticker);
+});
